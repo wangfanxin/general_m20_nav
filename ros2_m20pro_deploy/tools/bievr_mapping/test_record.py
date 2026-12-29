@@ -18,6 +18,49 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/planner/plan_m
 import map_route_editor as editor
 
 
+def test_remember_after_connection_and_forget(tmp_path, monkeypatch):
+    saved, prompts = {}, []
+    def vault(action, value=''):
+        if action == 'write':
+            saved['entry'] = value
+        elif action == 'forget':
+            saved.clear()
+        return saved.get('entry', '')
+    def prompt():
+        prompts.append(True)
+        return 'fixture-only'
+    monkeypatch.setattr(desktop, 'vault', vault)
+    monkeypatch.setattr(desktop, 'credential', prompt)
+    def run(self, args):
+        return dict(ok=True,phase='idle',maps=[])
+    monkeypatch.setattr(desktop.DesktopRecorder, '_run', run)
+    for _ in range(2):
+        r = desktop.DesktopRecorder(tmp_path)
+        try:
+            assert not r.request('status', {})['connected']
+            reply = r.request('connect', {'remember': True})
+            assert reply['connected'] and 'fixture-only' not in json.dumps(reply)
+            assert saved['entry']=='fixture-only' and len(prompts)==1
+            assert not r.request('disconnect', {})['connected'] and r.secret is None
+        finally:
+            r._close()
+            r.session.cleanup()
+    r = desktop.DesktopRecorder(tmp_path)
+    try:
+        r.request('connect', {'remember': False})
+        assert len(prompts)==2
+        assert not r.request('forget', {})['connected'] and not saved and not r.secret
+        def failed(args):
+            raise RuntimeError('offline')
+        monkeypatch.setattr(r, '_run', failed)
+        with pytest.raises(RuntimeError):
+            r.request('connect', {'remember': True})
+        assert not saved and r.secret is None
+    finally:
+        r._close()
+        r.session.cleanup()
+
+
 def test_http_scope(tmp_path, monkeypatch):
     state = editor.EditorAppState(maps_dir=tmp_path, routes_dir=tmp_path)
     for enabled in ("0", "1"):

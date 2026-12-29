@@ -2,6 +2,8 @@
 
 适用分支 `main`。详细原理和测试结果见[数据管线](M20_PIPELINE.md)。机载实时 BIEVR 已做原速历史回放、静止采集和行走录制。机身层按地面上方 0.45 ± 0.12 米显示回波。单层地图有匹配的建图轨迹且地面拟合可靠时，预览跟随局部地面。该显示不改变原始点云、楼层标定或规划参数。
 
+首次安装从 [双端快速开始](QUICKSTART.md) 进入。
+
 ## 桌面录制入口
 
 双击 Windows 桌面「M20 录制地图」进入[控制台的录制视图](http://127.0.0.1:18088/record)，也可在「M20 网页控制台」顶栏选择「录制地图」。录制时实时运行 BIEVR-LIO，结束后执行四自由度回环。查看[录制与重建步骤](../tools/bievr_mapping/README.md)。该入口不依赖 8090，无需启动导航。下文的 8090 总控仍使用旧版 Super-LIO 建图。单独运行 `demo-stairs` 默认只启用离线编辑。
@@ -24,7 +26,7 @@ Windows / WSL
 先接好两条链路，在 **Windows PowerShell** 检查。Wi-Fi 路由由 Windows 管，代码开发和 ROS 2 仍使用 WSL。
 
 ```powershell
-Set-Location D:\m20\M20_chengde_ext\ros2_m20pro_deploy\windows
+Set-Location D:\m20\general_m20_nav\ros2_m20pro_deploy\windows
 .\m20.cmd network
 ```
 

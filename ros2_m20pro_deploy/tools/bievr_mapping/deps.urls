@@ -1,0 +1,15 @@
+deps/libamd2.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libamd2_5.12.0+dfsg-2_arm64.deb
+deps/libatlas3-base.deb  https://deb.debian.org/debian/pool/main/a/atlas/libatlas3-base_3.10.3-13_arm64.deb
+deps/libcamd2.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libcamd2_5.12.0+dfsg-2_arm64.deb
+deps/libccolamd2.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libccolamd2_5.12.0+dfsg-2_arm64.deb
+deps/libceres-dev.deb  https://deb.debian.org/debian/pool/main/c/ceres-solver/libceres-dev_2.1.0+really2.1.0+dfsg-1_arm64.deb
+deps/libceres3.deb  https://deb.debian.org/debian/pool/main/c/ceres-solver/libceres3_2.1.0+really2.1.0+dfsg-1_arm64.deb
+deps/libcholmod3.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libcholmod3_5.12.0+dfsg-2_arm64.deb
+deps/libcolamd2.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libcolamd2_5.12.0+dfsg-2_arm64.deb
+deps/libcxsparse3.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libcxsparse3_5.12.0+dfsg-2_arm64.deb
+deps/libgflags2.2.deb  https://deb.debian.org/debian/pool/main/g/gflags/libgflags2.2_2.2.2-2_arm64.deb
+deps/libgoogle-glog-dev.deb  https://deb.debian.org/debian/pool/main/g/google-glog/libgoogle-glog-dev_0.6.0-2_arm64.deb
+deps/libgoogle-glog0v6.deb  https://deb.debian.org/debian/pool/main/g/google-glog/libgoogle-glog0v6_0.6.0-2_arm64.deb
+deps/libmetis5.deb  https://deb.debian.org/debian/pool/main/m/metis/libmetis5_5.1.0.dfsg-7_arm64.deb
+deps/libspqr2.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libspqr2_5.12.0+dfsg-2_arm64.deb
+deps/libsuitesparseconfig5.deb  https://deb.debian.org/debian/pool/main/s/suitesparse/libsuitesparseconfig5_5.12.0+dfsg-2_arm64.deb

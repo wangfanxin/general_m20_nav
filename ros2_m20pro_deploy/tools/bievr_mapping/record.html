@@ -44,6 +44,10 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
 #current{margin-top:13px;overflow-wrap:anywhere}#filename{font:600 13px var(--mono)}
 #form:not([hidden])+#current{border-top:1px solid var(--line);padding-top:13px}
 #detail{margin-top:5px}#refresh{border:none;color:var(--teal);padding:2px 4px;font-size:12px}
+#loginPrefs{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}
+#loginPrefs label{margin:0;display:flex;align-items:center;gap:5px}
+#loginPrefs input{margin:0;accent-color:var(--teal)}
+#loginPrefs button{border:0;color:var(--teal);padding:3px;font-size:12px}
 .grid{display:grid;grid-template-columns:1fr 1fr;row-gap:12px;margin-top:12px;padding:0 0 13px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
 .grid b{display:block;margin-top:3px;color:var(--ink);font:600 18px var(--mono)}
 .line{font-size:12px;color:var(--muted);margin-top:9px}.line b,#overlap{font:600 13px var(--mono);color:var(--ink)}
@@ -95,6 +99,10 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
      <button class="primary wide" id="download" hidden>打开分层地图</button>
     </div>
     <div id="alert" role="status" hidden></div>
+    <div id="loginPrefs">
+      <label title="在 Windows 凭据管理器保存本机 GOS 登录。共用电脑请取消勾选。"><input type="checkbox" id="remember" checked>本机记住 GOS 密码</label>
+      <button type="button" id="forget">清除已存密码</button>
+    </div>
     <p id="guide">原始数据和建图任务都在狗上。电脑断网后继续运行，重连可补齐预览。</p>
   </section>
   <section>
@@ -308,6 +316,8 @@ function render(){
   label('connect',online?'断开连接':busy==='connect'?'连接中…':'连接机器狗');
   el('connect').classList.toggle('primary',!online);
   el('connect').disabled=!!pending;
+  el('remember').disabled=online||!!pending;
+  el('forget').disabled=!!pending;
   el('refresh').disabled=!online||!!pending;
   label('network',online?(lagging?'数据延迟':'GOS 已连接'):lastUpdate?'连接已断开':'未连接 GOS');
   el('network').className='badge '+(frozen?lastUpdate?'warn':'':'ok');
@@ -347,13 +357,13 @@ function render(){
   if(s.phase==='done')msg=(s.points||0).toLocaleString()+' 点 · '+(s.loops?s.loops+' 条有效回环':'未检出可靠回环，保留原轨迹');
   if(s.phase==='error')msg='机载录包目录 '+s.bag;
   label('detail',msg);
-  let note=warning || s.sync_error || s.track_warning || s.error || (online&&!s.available?'GOS 建图组件不完整。':'') ||
+  let note=warning || s.login_warning || s.sync_error || s.track_warning || s.error || (online&&!s.available?'GOS 建图组件不完整。':'') ||
     (online&&!flow && s.free_gib<(replay?2:4)?'空间不足，请先整理机载录包。':'') ||
     (s.low_disk?'空间不足，已自动结束采集。':'') || s.warning ||
     (recording()&&(s.live_error || (lagging?'预览更新超时，画面已冻结。':p?.age>3?'实时建图暂未更新，请检查传感器。':s.queued>=8?'积压 '+s.queued+' 帧，原包仍在保存。':''))) ||
     (p?.clipped?'预览已到体素上限，完整建图仍在继续。':'');
   label('alert',note||'');el('alert').hidden=!note;
-  label('guide',busy==='connect'?'请在 Windows 凭据窗口输入 GOS 密码。':flow?
+  label('guide',busy==='connect'?'正在连接 GOS。首次使用请在 Windows 凭据窗口输入密码。':flow?
     '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':'录制时实时运行 BIEVR，结束后优化回环。不会自动切换导航地图。');
   label('mode',loaded?(frozen?'画面冻结 · 等待重连':recording()?(s.live_error||p?.age>3?'预览暂停':
     loaded<p?.voxels?'正在补齐历史点云':'BIEVR · 实时建图'):'录制轨迹 · 回环前'):'等待数据');
@@ -391,8 +401,9 @@ async function run(action,body={}){
     }else if(action==='download'){
       state.local_file=next.filename;
       await view.openMap(next.filename);
-    }else if(action==='disconnect'){
+    }else if(action==='disconnect'||action==='forget'){
       online=false;
+      if(action==='forget')warning='已清除本机保存的 GOS 密码。下次连接时请重新输入。';
     }else{
       online=!!next.connected;lagging=false;lastUpdate=Date.now();
       if(next.id!==activeId)clearMap(next.id);
@@ -412,7 +423,7 @@ async function run(action,body={}){
     busy='';render();
     if(queued){
       const [a,b]=queued;queued=null;
-      if(online || a==='connect'){run(a,b);return}
+      if(online || a==='connect' || a==='forget'){run(a,b);return}
     }
     if(online && (!view.hidden || active())){
       const backlog=state.preview && (loaded<state.preview.voxels||poses<state.preview.poses);
@@ -422,7 +433,10 @@ async function run(action,body={}){
     }
   }
 }
-el('connect').onclick=()=>run(online?'disconnect':'connect');
+el('connect').onclick=()=>online?run('disconnect'):run('connect',{remember:el('remember').checked});
+el('forget').onclick=()=>{
+  if(confirm('清除这台电脑保存的 GOS 密码并断开连接？机载任务将继续运行。'))run('forget');
+};
 el('refresh').onclick=()=>run('sync');
 el('btnRefreshMaps').addEventListener('click',()=>{ if(online && !active())run('sync') });
 view.addEventListener('viewchange',()=>{

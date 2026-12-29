@@ -16,6 +16,20 @@ REMOTE = '/var/opt/robot/data/fyp_nav_ws/m20-bievr/mapper/record.py'
 DEST = 'user@10.21.31.104'
 
 
+def vault(action, value=''):
+    """Use only the dedicated M20 entry. Never send credentials to the browser."""
+    script = HERE.parents[1]/'windows'/'m20_recorder_vault.ps1'
+    try:
+        path = subprocess.check_output(['wslpath','-m',str(script)],text=True,timeout=5).strip()
+        return subprocess.run(
+            ['powershell.exe','-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden',
+             '-ExecutionPolicy','Bypass','-File',path,'-Action',action],
+            input=value.encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            timeout=12,check=True).stdout.decode()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        raise RuntimeError('Windows 凭据管理器不可用。请检查当前 Windows 用户或取消勾选记住密码。') from None
+
+
 def credential():
     # Windows PowerShell 5.1 opens the native credential dialog. No password in HTML or argv.
     script = """$ErrorActionPreference='Stop'
@@ -30,7 +44,7 @@ if($c){[Console]::Write($c.GetNetworkCredential().Password)}"""
 
 
 def arguments(action, body):
-    if action in ('connect','status','disconnect','sync'):
+    if action in ('connect','status','disconnect','sync','forget'):
         return ['status']
     if action in ('start','rebuild'):
         name=body.get('name','')
@@ -103,7 +117,7 @@ class DesktopRecorder:
                                 timeout=120 if out else 24)
         if result.returncode==255 or (result.returncode and b'sudo:' in result.stderr):
             self._close()
-            raise RuntimeError('GOS 登录失败或连接中断。请检查机器狗 Wi-Fi、SSH 主机指纹和密码，再连接查看状态。')
+            raise RuntimeError('GOS 登录失败或连接中断。请检查 Wi-Fi 和 SSH 主机指纹。若密码已更改，请清除已保存的密码再连接。')
         if out:
             if result.returncode:
                 raise RuntimeError('地图下载中断或任务已变更。请刷新状态。')
@@ -212,11 +226,17 @@ class DesktopRecorder:
     def request(self,action,body):
         args=arguments(action,body)
         with self.lock:
-            if action=='disconnect':
+            if action in ('disconnect','forget'):
                 self._close()
+                if action=='forget':
+                    vault('forget')
                 return dict(ok=True,connected=False)
+            save = False
             if action=='connect' and not self.secret:
-                self.secret = credential()
+                remember = body.get('remember') is True
+                cached = vault('read') if remember else ''
+                self.secret = cached or credential()
+                save = remember and not cached
             if not self.secret:
                 return dict(ok=False, connected=False, error='请先连接机器狗。')
             if self.expiry:
@@ -226,8 +246,20 @@ class DesktopRecorder:
             self.expiry.start()
             if action=='download':
                 return self._download(args)
-            state = self._run(args)
+            try:
+                state = self._run(args)
+            except Exception:
+                if action=='connect':
+                    self._close()
+                raise
+            if action=='connect' and not state.get('ok'):
+                self._close()
             if state.get('ok'):
+                if save:
+                    try:
+                        vault('write', self.secret)
+                    except RuntimeError:
+                        state['login_warning'] = '已连接，未能保存密码，本次连接仍可使用。'
                 try:
                     self._sync_saved(state, force=action in ('connect','sync'))
                 except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired):

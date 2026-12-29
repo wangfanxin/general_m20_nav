@@ -1,5 +1,9 @@
 # 山猫 M20 Pro 建图与多楼层路线规划
 
+**第一次使用请先看 [笔记本与机器人双端快速开始](ros2_m20pro_deploy/docs/QUICKSTART.md)。**
+
+笔记本安装 [Windows 桌面客户端快捷方式](ros2_m20pro_deploy/windows/install_local_console.cmd)，通过 WSL 启动本地控制台。机器狗 GOS 负责录包与 BIEVR 建图，定位和导航独立部署。
+
 本仓库基于 `final_slam_nav@68048a5` 整理，主分支为 `main`。实机代码位于 [ros2_m20pro_deploy](ros2_m20pro_deploy/)。首次使用需全量编译。已完成机载行走录制，实机导航与楼梯通行仍需现场验收。
 
 - [桌面控制台与 BIEVR 实时建图、录制后回环](ros2_m20pro_deploy/tools/bievr_mapping/README.md)
