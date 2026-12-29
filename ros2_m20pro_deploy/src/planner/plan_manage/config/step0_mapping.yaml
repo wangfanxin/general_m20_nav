@@ -1,0 +1,58 @@
+# ==============================================================================
+# Step 0：山猫 M20 Pro 手动遥控建图与录包配置 (step0_mapping.launch.py)
+# Step 0 manual mapping & rosbag2 recording config (Lynx M20 Pro + Super-LIO)
+#
+# 主线方案 (唯一 SLAM 链：Super-LIO 建图 -> Super-LIO 重定位):
+#   - 部署载体：GOS (10.21.31.104) ARM64 Humble Docker (--cpuset-cpus=4-7) 或外接 Humble 主机
+#   - 传感器：GOS 直连 /LIDAR/POINTS (10Hz, 已对齐 base_link) + /IMU (200Hz, 已对齐 base_link)
+#   - 严禁触碰 AOS (10.21.31.103) / NOS (10.21.31.106)，保持原厂 send_separately=false
+#   - 存图方式：Super-LIO 保持 save_map=true，走完路线后按 Ctrl+C 正常退出自动合并保存 .pcd
+# ==============================================================================
+
+step0_mapping:
+  # 默认模式: "sim" (PC 仿真演练) 或 "real" (山猫 M20 Pro 真机建图)
+  default_mode: "sim"
+
+  # 唯一主线定位/建图后端: super_lio (已固定纳入本工作空间 src/localization/super_lio)
+  slam_backend: "super_lio"
+
+  # GOS 直连原厂已拼接 /LIDAR/POINTS 时必须为 false（禁止改 send_separately=true）
+  real_enable_dual_lidar_fusion: false
+
+  # 建图期间自动补发 world -> base_link TF（Super-LIO 默认仅发 world -> imu）
+  real_enable_odom_to_tf: true
+
+  # GOS 跨版本 DDS 转发：以轻量 rmw_fastrtps_cpp 进程将 AOS /IMU 转发到本机 /m20/imu
+  # 使 CycloneDDS 下的 Super-LIO 与 ros2 bag record 无损接收 200 Hz IMU
+  real_enable_imu_relay: true
+
+  # Super-LIO M20 专用建图启动文件（已内置单位 lidar_imu 外参与 ROBOSENSE 点云解析）
+  slam_launch:
+    super_lio:
+      package: "super_lio"
+      launch_file: "m20_mapping.launch.py"
+
+  # 山猫 M20 Pro 传感器与里程计话题
+  real_topics:
+    front_lidar: "/lidar_front/points"
+    rear_lidar: "/lidar_rear/points"
+    fused_lidar: "/fused_lidar/points"
+    m20_merged_lidar: "/LIDAR/POINTS"
+    raw_imu: "/IMU"
+    imu: "/m20/imu"
+    slam_odom: "/lio/odom"
+
+  # 持久化地图与 rosbag2 输出目录（容器挂载卷 /ws/data，禁止只放 /tmp）
+  output:
+    map_dir: "/ws/data/maps"
+    map_name: "building_1f_2f"
+    record_bag: true
+    bag_dir: "/ws/data/bags"
+    # lite 只录转发 IMU 和里程计。raw 额外保留 SLAM 输入点云。关闭时用 "off"。
+    bag_mode: "lite"
+
+  # 建图退出后的自动校验阈值（save_map.py 直接读取本节配置）
+  validation:
+    min_points: 5000
+    min_z_span_m: 1.0
+    max_nan_ratio: 0.05

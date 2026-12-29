@@ -1,0 +1,235 @@
+"""Local editor adapter. No login or connection until an explicit operator request."""
+import filecmp
+import hashlib
+import json
+import math
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REMOTE = '/var/opt/robot/data/fyp_nav_ws/m20-bievr/mapper/record.py'
+DEST = 'user@10.21.31.104'
+
+
+def credential():
+    # Windows PowerShell 5.1 opens the native credential dialog. No password in HTML or argv.
+    script = """$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+$c=Get-Credential -UserName 'user' -Message 'M20 GOS 10.21.31.104 - SSH / sudo'
+if($c){[Console]::Write($c.GetNetworkCredential().Password)}"""
+    result = subprocess.run(['powershell.exe','-NoProfile','-WindowStyle','Hidden','-Command',script],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=100)
+    if result.returncode or not result.stdout:
+        raise RuntimeError('已取消登录或未能打开 Windows 凭据窗口。')
+    return result.stdout.decode()
+
+
+def arguments(action, body):
+    if action in ('connect','status','disconnect','sync'):
+        return ['status']
+    if action in ('start','rebuild'):
+        name=body.get('name','')
+        if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}',name):
+            raise ValueError('地图名长度 1–80，请用英文、数字或下划线开头。')
+        if action=='start':
+            return [action,name]
+        bag=body.get('bag','')
+        if isinstance(bag,str) and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}',bag):
+            return [action,name,bag]
+    if action in ('stop','download','preview'):
+        token=body.get('id','')
+        if isinstance(token,str) and re.fullmatch('[0-9a-f]{16}',token):
+            if action == 'preview':
+                offsets = [body.get(k,0) for k in ('offset','pose')]
+                if any(type(n) is not int or not 0 <= n <= 3000000 for n in offsets):
+                    raise ValueError('无效预览位置。')
+                return [action, token, *map(str, offsets)]
+            return [action,token]
+    raise ValueError('无效录制请求。')
+
+
+class DesktopRecorder:
+    def __init__(self, maps_dir):
+        self.maps = Path(maps_dir)
+        self.lock = threading.Lock()
+        self.session = tempfile.TemporaryDirectory(prefix='m20-gos-',dir='/tmp')
+        self.secret = self.expiry = None
+        self.sync_key = None
+        self.local_files = {}
+
+    def _ssh(self):
+        proxy = HERE.parents[1]/'windows'/'m20_wifi_ssh.ps1'
+        path = subprocess.check_output(['wslpath','-m',str(proxy)],text=True).strip()
+        return ['ssh','-T','-o','ConnectTimeout=10','-o','StrictHostKeyChecking=yes',
+                '-o','ControlMaster=auto','-o','ControlPersist=60','-S',self.session.name+'/gos',
+                '-o','NumberOfPasswordPrompts=1','-o','ServerAliveInterval=10',
+                '-o','ServerAliveCountMax=2','-o','ProxyCommand=powershell.exe -NoProfile '
+                '-ExecutionPolicy Bypass -File '+shlex.quote(path)+' -RobotHost %h']
+
+    def _close(self):
+        self.secret = None
+        self.sync_key = None
+        if self.expiry:
+            self.expiry.cancel()
+            self.expiry = None
+        if (Path(self.session.name)/'gos').exists():
+            subprocess.run(['ssh','-S',self.session.name+'/gos','-O','exit',DEST],
+                           capture_output=True, timeout=4)
+
+    def _expire(self):
+        with self.lock:
+            if threading.current_thread() is self.expiry:
+                self._close()
+
+    def _run(self, args, out=None):
+        sudo = args[0] in ('start','stop','rebuild')
+        cmd = (['sudo','-S','-p',''] if sudo else []) + ['python3', REMOTE] + args
+        if args[0] == 'track':
+            # Read only the optimized XYZ from the same published job. Older GOS
+            # releases already write this CSV and need no service upgrade.
+            token = arguments('download', {'id': args[1]})[1]
+            csv = Path(REMOTE).parents[1]/'results'/('web_'+token+'_map')/'keyposes.csv'
+            cmd = ['cut', '-d,', '-f11-13', str(csv)]
+        env = dict(os.environ, SSH_ASKPASS=str(HERE/'askpass.sh'), SSH_ASKPASS_REQUIRE='force',
+                   DISPLAY=':0', M20_RECORDER_LOGIN=self.secret)
+        result = subprocess.run(self._ssh()+[DEST,shlex.join(cmd)], env=env, stderr=subprocess.PIPE,
+                                stdout=out if out else subprocess.PIPE,
+                                input=(self.secret+'\n').encode() if sudo else b'',
+                                timeout=120 if out else 24)
+        if result.returncode==255 or (result.returncode and b'sudo:' in result.stderr):
+            self._close()
+            raise RuntimeError('GOS 登录失败或连接中断。请检查机器狗 Wi-Fi、SSH 主机指纹和密码，再连接查看状态。')
+        if out:
+            if result.returncode:
+                raise RuntimeError('地图下载中断或任务已变更。请刷新状态。')
+            return
+        if args[0] == 'track':
+            return result.stdout if result.returncode == 0 else b''
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            raise RuntimeError('未收到机载录制服务的有效响应，请检查 GOS 安装。') from None
+
+    def _save_track(self, path, item):
+        dest = path.with_suffix('.bievr.json')
+        digest = item.get('sha256')
+        if not digest:
+            return
+        if dest.exists():
+            try:
+                if json.loads(dest.read_text()).get('sha256') == digest:
+                    return
+            except (ValueError, AttributeError):
+                pass
+        data = self._run(['track', item['id']])
+        if not data or not data.startswith(b'ox,oy,oz\n'):
+            return
+        poses = []
+        for row in data.splitlines()[1:]:
+            xyz = [round(float(v), 4) for v in row.split(b',')]
+            if len(xyz) != 3 or not all(map(math.isfinite, xyz)):
+                return
+            poses.append(xyz)
+        if len(poses) < 3:
+            return
+        with tempfile.TemporaryDirectory(dir=self.maps) as tmp:
+            artifact = Path(tmp)/dest.name
+            artifact.write_text(json.dumps(dict(sha256=digest, id=item['id'], xyz=poses)))
+            artifact.replace(dest)
+
+    def _download(self, args, metadata=None):
+        s=metadata or self._run(['status'])
+        if s.get('id')!=args[1] or (not metadata and s.get('phase')!='done'):
+            raise ValueError('任务已变更或地图尚未完成。')
+        name=s['name']
+        arguments('start',{'name':name})
+        self.maps.mkdir(parents=True,exist_ok=True)
+        target = self.maps / (name+'.pcd')
+        alternate = self.maps / (name+'_'+args[1]+'.pcd')
+        digest = s.get('sha256')
+        def matches(path):
+            h = hashlib.sha256()
+            with path.open('rb') as src:
+                for chunk in iter(lambda: src.read(1024*1024), b''):
+                    h.update(chunk)
+            return h.hexdigest() == digest
+        if digest:
+            for candidate in (target, alternate):
+                if candidate.is_file() and matches(candidate):
+                    return dict(ok=True, filename=candidate.name, added=False)
+        with tempfile.NamedTemporaryFile(dir=self.maps) as f:
+            self._run(args, f)
+            size=f.seek(0,2)
+            f.seek(0)
+            header=f.read(1024).partition(b'DATA binary\n')
+            if not header[1] or size!=len(header[0])+len(header[1])+16*int(s['points']):
+                raise RuntimeError('地图传输不完整，请重试。')
+            if digest and not matches(Path(f.name)):
+                raise RuntimeError('地图校验失败，请重试。')
+            if target.exists() and not filecmp.cmp(f.name,target,shallow=False):
+                target = alternate
+            if target.exists():
+                if not filecmp.cmp(f.name,target,shallow=False):
+                    raise RuntimeError('本地已有同名地图，未覆盖。')
+            else:
+                os.link(f.name,target)
+        return dict(ok=True,filename=target.name,added=True)
+
+    def _sync_saved(self, state, force=False):
+        # One catalog read per completed session. Never transfer a map during capture.
+        if state.get('phase') not in ('idle', 'done', 'error'):
+            return
+        token = state.get('id')
+        key = (token, state['phase'])
+        if force or self.sync_key != key:
+            self.sync_key = None
+            catalog = self._run(['catalog'])
+            if not catalog.get('ok'):
+                raise RuntimeError('未能列出机载地图，请重新同步。')
+            added = []
+            files = {}
+            for item in sorted(catalog['maps'], key=lambda m: m['id'] != token):
+                args = arguments('download', item)
+                result = self._download(args, item)
+                files[item['id']] = result['filename']
+                try:
+                    self._save_track(self.maps / result['filename'], item)
+                except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
+                    # The map is usable without the optional display layer.
+                    state['track_warning'] = '建图轨迹未同步，可稍后重新同步。'
+                if result['added']:
+                    added.append(result['filename'])
+            self.local_files = files
+            self.sync_key = key
+            state['synced_maps'] = added
+        state['local_file'] = self.local_files.get(token)
+
+    def request(self,action,body):
+        args=arguments(action,body)
+        with self.lock:
+            if action=='disconnect':
+                self._close()
+                return dict(ok=True,connected=False)
+            if action=='connect' and not self.secret:
+                self.secret = credential()
+            if not self.secret:
+                return dict(ok=False, connected=False, error='请先连接机器狗。')
+            if self.expiry:
+                self.expiry.cancel()
+            self.expiry=threading.Timer(1800,self._expire)
+            self.expiry.daemon=True
+            self.expiry.start()
+            if action=='download':
+                return self._download(args)
+            state = self._run(args)
+            if state.get('ok'):
+                try:
+                    self._sync_saved(state, force=action in ('connect','sync'))
+                except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired):
+                    state['sync_error'] = '地图仍在机上，本地同步未完成。请检查连接与可用空间，再点同步。'
+            return dict(state,connected=self.secret is not None)

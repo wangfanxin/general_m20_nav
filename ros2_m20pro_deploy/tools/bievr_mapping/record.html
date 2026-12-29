@@ -1,0 +1,460 @@
+<template id="recTemplate">
+<style>
+:host {--ink:#112939;--muted:#617485;--line:#dce5ea;--teal:#047766;--mint:#e5f5f1;--mono:'Cascadia Mono',Consolas,monospace}
+*{box-sizing:border-box}
+:host{margin:0;background:#f1f5f7;color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+[hidden]{display:none!important}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button,select,input[type=text]{display:inline-flex;align-items:center;justify-content:center;background:white;border:1px solid #d6e0e6;border-radius:8px;padding:8px 13px;text-decoration:none;font-size:13px;font-weight:600;white-space:nowrap}
+button:hover:not(:disabled){filter:brightness(.95)}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #64c9bd}
+h2,p{margin:0}h2{font-size:15px}
+p{color:var(--muted);font-size:12px;line-height:1.75;margin-top:10px;overflow-wrap:anywhere}
+.bar,.line,.toolbar,.legend{display:flex;align-items:center;gap:12px}
+.badge{font-size:12px;border-radius:20px;font-weight:600;padding:5px 11px;display:flex;align-items:center;gap:7px;background:#edf2f5;color:#587183}
+.badge:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.badge.ok{color:#047665;background:var(--mint)}.badge.warn{background:#fff2df;color:#9e5519}
+.badge.rec{color:#c2382b;background:#ffefec}
+.primary{color:white;background:var(--teal);border-color:var(--teal)}.danger{color:white;background:#be4031;border-color:#be4031}
+main{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:16px;padding:16px}
+section{border-radius:14px;border:1px solid var(--line);background:white;box-shadow:0 2px 4px #12293e05}
+.workspace{display:grid;grid-template-rows:auto 1fr auto;overflow:hidden;min-height:0}
+.toolbar,.legend{padding:13px 16px;flex-wrap:wrap}.toolbar{border-bottom:1px solid var(--line)}
+.toolbar button,.toolbar select{font-size:12px;padding:7px 11px}
+.grow{flex:1}.divider{height:18px;border-left:1px solid var(--line)}
+.switch{display:flex;padding:3px;border-radius:9px;background:#edf2f5;gap:3px}
+.switch button{border:0;background:transparent;color:#647688;padding:6px 13px;flex:1;border-radius:6px}
+.switch .chosen{background:white;color:var(--teal);box-shadow:0 1px 3px #142d421a}
+#follow[aria-pressed=true]{background:var(--mint);color:var(--teal);border-color:#c2e4dc}
+#height{display:flex;align-items:center;gap:4px;font:12px var(--mono)}#slice{width:96px;accent-color:var(--teal)}
+#viewport{position:relative;min-height:0;overflow:hidden;background:#f9fbfc}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.float,.zoom{position:absolute;left:16px;border:1px solid #dbe6eb;background:#fffffff2;box-shadow:0 2px 6px #152d4008;border-radius:8px;font-size:12px;padding:6px 10px;pointer-events:none}
+#mode{top:16px;color:var(--teal);font-weight:650}#coords{bottom:16px;color:#415b6d;font:12px var(--mono)}
+.zoom{left:auto;right:16px;bottom:16px;padding:0;pointer-events:auto;overflow:hidden}
+.zoom button{border:none;border-radius:0;font:20px var(--mono);padding:6px 10px;display:block}.zoom button+button{border-top:1px solid var(--line)}
+#empty{position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);text-align:center;width:78%;pointer-events:none}
+#empty h2{font-size:18px;margin-top:8px}#empty p{font-size:13px;margin-top:6px}
+.legend{font-size:12px;font-weight:500;color:#53697b;gap:17px;border-top:1px solid var(--line)}
+.legend label{display:flex;align-items:center;gap:5px;cursor:pointer}.legend input{margin:0;width:14px;height:14px;accent-color:#34556f}
+#added{accent-color:#9761cf}#scan{accent-color:#e57920}#route{accent-color:#02957c}#scale{font:12px var(--mono);border-bottom:2px solid #6b8090;text-align:center}
+aside{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
+aside section{padding:16px 18px}.bar,.line{justify-content:space-between}
+aside label{display:block;color:#415869;font-size:12px;margin-top:12px;font-weight:600}
+aside select,aside input[type=text]{display:block;width:100%;padding:9px 10px;margin-top:5px;font:13px var(--mono)}
+aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
+#alert{font-size:12px;border-radius:8px;background:#fff5e7;color:#8a4911;padding:9px 11px;margin-top:10px;overflow-wrap:anywhere}
+#current{margin-top:13px;overflow-wrap:anywhere}#filename{font:600 13px var(--mono)}
+#form:not([hidden])+#current{border-top:1px solid var(--line);padding-top:13px}
+#detail{margin-top:5px}#refresh{border:none;color:var(--teal);padding:2px 4px;font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;row-gap:12px;margin-top:12px;padding:0 0 13px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.grid b{display:block;margin-top:3px;color:var(--ink);font:600 18px var(--mono)}
+.line{font-size:12px;color:var(--muted);margin-top:9px}.line b,#overlap{font:600 13px var(--mono);color:var(--ink)}
+#overlap{color:var(--teal)}
+@media(max-width:1020px){main{grid-template-columns:minmax(0,1fr) 302px;padding:10px;gap:10px}.divider{display:none}.toolbar{gap:6px;padding:10px}.legend{gap:10px}}
+@media(max-width:760px){main{display:flex;flex-direction:column;height:auto}.workspace{height:62dvh;min-height:400px}aside{overflow:visible}.legend{font-size:11px;padding:10px}#scale{display:none}.toolbar .grow{display:none}.toolbar button,.toolbar select{padding:6px 8px}}
+</style>
+
+
+<main>
+ <section class="workspace">
+  <div class="toolbar">
+    <div class="switch"><button id="top" class="chosen">俯视</button><button id="oblique">立体</button></div>
+    <span class="divider"></span>
+    <select id="layer" aria-label="显示高度"><option value="track">跟随当前层</option><option value="all">全部高度</option><option value="manual">手动切层</option></select>
+    <label id="height" hidden><input type="range" id="slice" min="-5" max="10" step=".1" value="0"><output id="zValue"></output></label>
+    <div class="grow"></div>
+    <button id="follow" aria-pressed="false">跟随机器狗</button><button id="fit" title="适应全图">全图</button>
+  </div>
+  <div id="viewport">
+   <canvas id="map" aria-label="BIEVR 实时点云和行走轨迹"></canvas>
+   <div class="float" id="mode">等待数据</div>
+   <div id="empty">
+    <svg viewBox="0 0 132 116" width="124" aria-hidden="true">
+     <g stroke="#96afbd" fill="none"><ellipse cx="66" cy="58" rx="54" ry="47" stroke-dasharray="3 5"/><ellipse cx="66" cy="58" rx="36" ry="31"/><path d="M66 2V114M1 58H131" opacity=".4"/></g>
+     <path d="M66 58L75 11A54 47 0 0 1 119 51Z" fill="#0a9781" opacity=".15"/>
+     <path d="M66 58L119 51" stroke="#078977" stroke-width="2"/>
+     <g fill="#008b79"><circle cx="66" cy="58" r="5"/><circle cx="81" cy="38" r="3"/><circle cx="100" cy="44" r="2.5"/></g>
+    </svg>
+    <h2 id="emptyTitle">准备接收机载点云</h2>
+    <p id="emptyDesc">连接机器狗自带 Wi-Fi，登录 GOS 后开始录制。</p>
+   </div>
+   <div class="zoom"><button id="in" aria-label="放大">+</button><button id="out" aria-label="缩小">−</button></div>
+   <div class="float" id="coords" title="BIEVR 首次有效机身位姿为原点，Z 为相对起点的高差">X —　 Y —　 Z —</div>
+  </div>
+  <div class="legend"><label><input type="checkbox" id="walls" checked>历史点云</label><label title="最近约 8 秒首次观测到的体素"><input type="checkbox" id="added">新增覆盖</label><label><input type="checkbox" id="scan" checked>当前扫描</label><label><input type="checkbox" id="route" checked>轨迹</label><span class="grow"></span><span id="scale"></span></div>
+ </section>
+ <aside>
+  <section id="control">
+    <div class="bar"><h2 id="task">新建任务</h2><span id="phase" class="badge">待机</span></div>
+    <div id="form">
+     <div class="switch"><button id="new" class="chosen">实时录制</button><button id="old">从录包重建</button></div>
+     <label id="source" hidden>机载原始录包<select id="bag"></select></label>
+     <label>地图名称<input type="text" id="name" autocomplete="off" maxlength="80" spellcheck="false"></label>
+     <button class="primary wide" id="start" disabled>开始录制</button>
+    </div>
+    <div id="current" hidden><b id="filename"></b><p id="detail"></p><p id="syncState" role="status" style="font-weight:600;color:var(--teal)"></p>
+     <button class="danger wide" id="stop" hidden>结束录制并优化回环</button>
+     <button class="primary wide" id="download" hidden>打开分层地图</button>
+    </div>
+    <div id="alert" role="status" hidden></div>
+    <p id="guide">原始数据和建图任务都在狗上。电脑断网后继续运行，重连可补齐预览。</p>
+  </section>
+  <section>
+    <div class="bar"><h2>机载状态</h2><button id="refresh" class="quiet" disabled>同步</button></div>
+    <div class="grid">
+     <div>已录制<b id="elapsed">—</b></div><div>轨迹长度<b id="length">—</b></div>
+     <div>双雷达合帧<b id="lidar">—</b></div><div>IMU<b id="imu">—</b></div>
+    </div>
+    <div class="line">原包大小 <b id="bytes">—</b></div>
+    <div class="line">可用空间 <b id="free">—</b></div>
+    <div class="line">预览进度 <b id="progress">—</b></div>
+    <div class="line">预览体素 <b id="vox">—</b></div>
+   </section>
+   <section>
+    <div class="bar"><h2>重访检查</h2><b id="overlap">待重访</b></div>
+    <p id="hint">橙色扫描与旧墙线明显错开时，请检查重影。空白表示当前切片没有回波，不代表可通行。</p>
+    <div class="line">IMU 间隔 &gt; 25 ms <b id="imuGaps">—</b></div>
+    <div class="line">缺窗 / 单组线束 <b id="gaps">—</b></div>
+   </section>
+ </aside>
+</main>
+</template>
+<script>
+'use strict';
+(() => {
+const view = document.getElementById('recView');
+const root = view.attachShadow({mode:'open'});
+root.append(document.getElementById('recTemplate').content.cloneNode(true));
+const el=id=>root.getElementById(id)||document.getElementById(id);
+const canvas=el('map'), ctx=canvas.getContext('2d',{alpha:false});
+let cloud=[], trail=[], recent=[], loaded=0, poses=0, activeId='', pos=null;
+let compact=true,W=0,H=0,zoom=26,cx=0,cy=0,angle=0,tilt=false,follow=false,auto=true,drag=null;
+let bounds, bins, painting=false,centerZ=0;
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function clearMap(id){
+  cloud=[];trail=[];recent=[];loaded=poses=0;pos=null;activeId=id;
+  bins=[new Map(),new Map()];
+  bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  cx=cy=centerZ=0;zoom=26;auto=true;compact=true;follow=false;el('follow').setAttribute('aria-pressed','false');
+  draw();
+}
+function unpack(text,Type) {
+  if(!text)return new Type(0);
+  const raw=atob(text), u=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);
+  return new Type(u.buffer);
+}
+function append(d){
+  if(!d.cloud && !d.trail && !d.recent)return;
+  const v=unpack(d.cloud,Int16Array);
+  if(v.length){
+    cloud.push(v);loaded+=v.length/4;
+    for(let i=0;i<v.length;i+=4)for(let j=0;j<3;j++){
+      const n=(v[i+j]+.5)/8;
+      if(j<2){const b=Math.floor(n);bins[j].set(b,(bins[j].get(b)||0)+1)}
+      if(n<bounds[j])bounds[j]=n;
+      if(n>bounds[3+j])bounds[3+j]=n;
+    }
+    el('slice').min=Math.floor(bounds[2]);el('slice').max=Math.ceil(bounds[5]);
+  }
+  const a=unpack(d.trail,Float32Array);
+  for(let i=0;i<a.length;i+=4)trail.push([a[i],a[i+1],a[i+2],a[i+3]]);
+  poses=trail.length;pos=trail[poses-1];
+  recent=unpack(d.recent,Int16Array);
+  draw();
+}
+function resize(){
+  const r=canvas.getBoundingClientRect(),scale=Math.min(devicePixelRatio||1,2);
+  W=r.width;H=r.height;canvas.width=Math.max(1,W*scale);canvas.height=Math.max(1,H*scale);
+  ctx.setTransform(scale,0,0,scale,0,0);draw();
+}
+function draw(){if(!view.hidden&&!painting){painting=true;requestAnimationFrame(paint)}}
+function paint(){
+  painting=false;
+  const all=el('layer').value==='all';
+  centerZ=el('layer').value==='manual'?Number(el('slice').value):pos?.[2]||0;
+  el('zValue').textContent=centerZ.toFixed(1)+' m';
+  const ca=Math.cos(angle),sa=Math.sin(angle),k=tilt?.60:1, h=tilt?.8:0;
+  if(loaded && auto) {
+    let [x1,y1,z1,x2,y2,z2]=bounds;
+    // Isolated distant returns should not compress the working part of the plan.
+    if(compact){
+      const extent=b=>{
+        const keys=[...b.keys()].sort((a,b)=>a-b);
+        let edge=ks=>{let n=0;return ks.find(j=>(n+=b.get(j))>loaded*.009)};
+        return [edge(keys)-1,edge(keys.reverse())+2];
+      };
+      [x1,x2]=extent(bins[0]);[y1,y2]=extent(bins[1]);
+    }
+    const dx=x2-x1,dy=y2-y1,dz=all?(z2-z1):2.5;
+    const rx=(x1+x2)/2,ry=(y1+y2)/2;
+    cx=ca*rx-sa*ry;cy=k*(sa*rx+ca*ry)+(all?h*((z1+z2)/2-centerZ):0);
+    zoom=clamp(Math.min((W-66)/(Math.abs(ca)*dx+Math.abs(sa)*dy+2),
+      (H-66)/(k*(Math.abs(sa)*dx+Math.abs(ca)*dy)+h*dz+2)),1,80);
+  }
+  if(pos && follow){cx=ca*pos[0]-sa*pos[1];cy=k*(sa*pos[0]+ca*pos[1])+h*(pos[2]-centerZ)}
+  const ox=W*.5-cx*zoom,oy=H*.5+cy*zoom;
+  ctx.fillStyle='#f8fbfc';ctx.fillRect(0,0,W,H);
+  const step=[.25,.5,1,2,5,10,20,50,100,200].find(n=>zoom*n>=37)||200;
+  const px=step*zoom;
+  ctx.strokeStyle='#e5edf1';ctx.lineWidth=1;ctx.beginPath();
+  for(let x=ox%px;x<W;x+=px){ctx.moveTo(Math.floor(x)+.5,0);ctx.lineTo(Math.floor(x)+.5,H)}
+  for(let y=oy%px;y<H;y+=px){ctx.moveTo(0,Math.floor(y)+.5);ctx.lineTo(W,Math.floor(y)+.5)}
+  ctx.stroke();
+  el('scale').textContent=step+' m';el('scale').style.width=px+'px';
+  el('empty').hidden=!!loaded;
+  if(!loaded)return;
+  const point=(x,y,z)=>[ox+zoom*(ca*x-sa*y),oy-zoom*(k*(sa*x+ca*y)+h*(z-centerZ))];
+  function dots(chunks,mode) {
+    const size=clamp(zoom*.115,1.45,5.5)+(mode===2?.9:0);
+    ctx.fillStyle=['#bfd9df','#365974','#ef8126','#9761cf'][mode];
+    for(const a of chunks)for(let i=0;i<a.length;i+=4){
+      const dz=(a[i+2]+.5)/8-centerZ;
+      if(!all && (dz<-.9||dz>1.43))continue;
+      if(mode===3 && (a[i+3]<poses-80 || poses>65535))continue;
+      if(mode===0 && (all||dz>-.22))continue;
+      if(mode===1 && !all && dz<=-.22)continue;
+      if(mode===2 && dz<-.26)continue;
+      if(mode===2 && dz>1.45)continue;
+      if(all&&mode===1){
+        const band=clamp(Math.floor(((a[i+2]+.5)/8-bounds[2])/Math.max(.1,bounds[5]-bounds[2])*5),0,4);
+        ctx.fillStyle=['#25455c','#3c6682','#508fac','#71aabf','#a7cbd9'][band];
+      }
+      const x=(a[i]+.5)/8,y=(a[i+1]+.5)/8;
+      const u=ox+zoom*(ca*x-sa*y),v=oy-zoom*(k*(sa*x+ca*y)+h*dz);
+      if(u>=-5&&u<W+5&&v>=-5&&v<H+5)ctx.fillRect(u-size/2,v-size/2,size,size);
+    }
+  }
+  if(el('walls').checked){if(!all)dots(cloud,0);dots(cloud,1)}
+  if(el('added').checked)dots(cloud,3);
+  if(el('scan').checked && recent.length)dots([recent],2);
+  if(el('route').checked){
+    ctx.beginPath();let down=false;
+    for(const a of trail) {
+      if(!all && Math.abs(a[2]-centerZ)>1.35){down=false;continue}
+      const [u,v]=point(...a);if(down)ctx.lineTo(u,v);else ctx.moveTo(u,v);
+      down=true;
+    }
+    ctx.lineJoin='round';ctx.strokeStyle='white';ctx.lineWidth=4.6;ctx.stroke();
+    ctx.strokeStyle='#009880';ctx.lineWidth=2.6;ctx.stroke();
+  }
+  if(all || Math.abs(centerZ)<1.45){
+    const [x,y]=point(0,0,0);
+    ctx.save();ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.fillStyle="#b54b12";
+    ctx.beginPath();ctx.arc(x,y,5,0,2*Math.PI);ctx.stroke();ctx.fill();
+    ctx.font="600 12px 'Microsoft YaHei',sans-serif";
+    const msg="建图起点 (0, 0, 0)";
+    ctx.strokeText(msg,x+8,y-15);ctx.fillText(msg,x+8,y-15);ctx.restore();
+  }
+  if(pos && (all || Math.abs(pos[2]-centerZ)<1.45)){
+    const [x,y]=point(...pos);
+    ctx.save();ctx.translate(x,y);ctx.rotate(-Math.atan2(k*Math.sin(pos[3]+angle),Math.cos(pos[3]+angle)));
+    ctx.beginPath();ctx.arc(0,0,16,0,2*Math.PI);ctx.fillStyle='#0ea38a38';ctx.fill();
+    ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-8,-8);ctx.lineTo(-5,0);ctx.lineTo(-8,8);ctx.closePath();
+    ctx.fillStyle='#047362';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.fill();ctx.stroke();ctx.restore();
+  }
+}
+function track(v){
+  follow=v;auto=false;el('follow').setAttribute('aria-pressed',String(v));
+  if(v && zoom<22)zoom=28;
+  draw();
+}
+function fit(){track(false);auto=true;compact=false;draw()}
+function magnify(rate,x=0,y=0){
+  const before=zoom;auto=false;zoom=clamp(zoom*rate,.8,170);
+  if(!follow){cx+=x*(1/before-1/zoom);cy-=y*(1/before-1/zoom)}
+  draw();
+}
+canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0014),e.offsetX-W/2,e.offsetY-H/2)};
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,cx,cy,e.shiftKey||e.button===2];
+};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
+  if(drag[5]){
+    const delta=dx*.008;angle=drag[2]+delta;
+    if(!auto&&!follow){
+      const k=tilt?.6:1;
+      cx=drag[3]*Math.cos(delta)-drag[4]/k*Math.sin(delta);
+      cy=drag[3]*k*Math.sin(delta)+drag[4]*Math.cos(delta);
+    }
+  } else {track(false);cx=drag[3]-dx/zoom;cy=drag[4]+dy/zoom}
+  draw();
+};
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+canvas.title='拖动平移 · 滚轮缩放 · 右键拖动旋转';
+el('fit').onclick=fit;el('follow').onclick=()=>track(!follow);
+el('in').onclick=()=>magnify(1.4);el('out').onclick=()=>magnify(1/1.4);
+for(const key of ['top','oblique'])el(key).onclick=()=>{
+  tilt=key==='oblique';angle=tilt?-.4:0;
+  el('top').classList.toggle('chosen',!tilt);el('oblique').classList.toggle('chosen',tilt);fit();
+};
+el('layer').onchange=()=>{
+  el('height').hidden=el('layer').value!=='manual';el('slice').value=pos?.[2]||0;draw();
+};
+for(const id of ['walls','scan','route','added','slice'])el(id).oninput=draw;
+new ResizeObserver(resize).observe(el('viewport'));
+
+const phases={starting:'启动中',recording:'录制中',closing:'正在封包',rebuilding:'正在建图',checking:'校验中',done:'已保存',error:'任务中断'};
+let state={},online=false,replay=false,busy='',timer=0,warning='',lastUpdate=0,lagging=false;
+const recording=()=>['starting','recording'].includes(state.phase);
+const active=()=>recording()||['closing','rebuilding','checking'].includes(state.phase);
+const stamp=()=>{const d=new Date();return 'map_'+new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,19).replaceAll('-','').replaceAll(':','_').replace('T','_')};
+function label(id,v){el(id).textContent=v}
+function fmt(t){return [Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')}
+function render(){
+  const s=state,p=s.preview,flow=active(),copying=busy==='download',pending=busy && !['preview','status'].includes(busy);
+  const frozen=!online||lagging;
+  label('connect',online?'断开连接':busy==='connect'?'连接中…':'连接机器狗');
+  el('connect').classList.toggle('primary',!online);
+  el('connect').disabled=!!pending;
+  el('refresh').disabled=!online||!!pending;
+  label('network',online?(lagging?'数据延迟':'GOS 已连接'):lastUpdate?'连接已断开':'未连接 GOS');
+  el('network').className='badge '+(frozen?lastUpdate?'warn':'':'ok');
+  el('phase').className='badge '+(frozen&&flow?'warn':recording()?'rec':s.phase==='done'?'ok':'');
+  label('phase',frozen&&flow?'状态待确认':phases[s.phase]||'待机');
+  label('task',flow?'机载任务':'新建任务');
+  el('form').hidden=flow;
+  el('source').hidden=!replay;
+  el('new').classList.toggle('chosen',!replay);el('old').classList.toggle('chosen',replay);
+  const bags=s.bags||[],menu=el('bag');
+  if(menu.dataset.key!==JSON.stringify(bags)){
+    const previous=menu.value;
+    menu.replaceChildren(...(bags.length?bags:[online?'未找到原始录包':'连接后读取录包']).map(v=>new Option(v,v)));
+    if(bags.includes(previous))menu.value=previous;
+    menu.dataset.key=JSON.stringify(bags);
+  }
+  menu.disabled=!bags.length||!!pending;
+  el('start').disabled=frozen||!!pending||!s.available||s.free_gib<(replay?2:4)||(replay&&!bags.length);
+  label('start',replay?'开始重建':'开始录制');
+  el('current').hidden=!s.id;
+  label('filename',s.file||s.name||'');
+  el('stop').hidden=!recording();el('download').hidden=s.phase!=='done';
+  el('stop').disabled=!online||!!pending;
+  label('download',copying?'正在下载…':s.local_file?'打开分层地图':'重试下载并打开');
+  el('download').disabled=(!online&&!s.local_file)||!!pending;
+  el('recOpen').classList.toggle('capturing',recording());
+  label('syncState',s.phase!=='done'?'':s.local_file?'已同步到顶部地图列表 · '+s.local_file:'文件已保存在机器狗上，等待同步');
+  let msg='';
+  if(recording())msg=frozen?'这是断开前的状态，重连确认后再操作。':
+    s.live_error?'仍在保存原始数据。':!p?.poses || s.elapsed<4?'请保持静止，等待传感器与 BIEVR 初始化。':
+    !s.ready?'传感器接收异常，请检查雷达与 IMU。':
+    p.age>3||s.queued>=8?'机载建图正在追赶，当前画面有延迟。':'雷达、IMU 和实时建图已就绪。';
+  if(s.phase==='closing')msg='正在保存原包并处理最后几帧。';
+  if(s.phase==='rebuilding')msg=s.optimizing?'检测重访并进行四自由度回环优化。':
+    (s.replay?'用原包重建':'实时数据不完整，自动用原包重建')+' · '+(s.windows||0)+' 个时间窗';
+  if(s.phase==='checking')msg='正在校验地图和传感器时间窗。';
+  if(s.phase==='done')msg=(s.points||0).toLocaleString()+' 点 · '+(s.loops?s.loops+' 条有效回环':'未检出可靠回环，保留原轨迹');
+  if(s.phase==='error')msg='机载录包目录 '+s.bag;
+  label('detail',msg);
+  let note=warning || s.sync_error || s.track_warning || s.error || (online&&!s.available?'GOS 建图组件不完整。':'') ||
+    (online&&!flow && s.free_gib<(replay?2:4)?'空间不足，请先整理机载录包。':'') ||
+    (s.low_disk?'空间不足，已自动结束采集。':'') || s.warning ||
+    (recording()&&(s.live_error || (lagging?'预览更新超时，画面已冻结。':p?.age>3?'实时建图暂未更新，请检查传感器。':s.queued>=8?'积压 '+s.queued+' 帧，原包仍在保存。':''))) ||
+    (p?.clipped?'预览已到体素上限，完整建图仍在继续。':'');
+  label('alert',note||'');el('alert').hidden=!note;
+  label('guide',busy==='connect'?'请在 Windows 凭据窗口输入 GOS 密码。':flow?
+    '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':'录制时实时运行 BIEVR，结束后优化回环。不会自动切换导航地图。');
+  label('mode',loaded?(frozen?'画面冻结 · 等待重连':recording()?(s.live_error||p?.age>3?'预览暂停':
+    loaded<p?.voxels?'正在补齐历史点云':'BIEVR · 实时建图'):'录制轨迹 · 回环前'):'等待数据');
+  label('emptyTitle',flow?(s.replay?'正在重建历史录包':'等待 BIEVR 输出'):'准备接收机载点云');
+  label('emptyDesc',!online?'连接机器狗自带 Wi-Fi，登录 GOS 后开始录制。':
+    s.phase==='done'?'可打开已保存的地图，或开始新的录制。':s.replay&&flow?'回环优化完成后可下载分层地图。':'开始录制后显示累计点云、当前扫描和行走轨迹。');
+  label('coords',pos?'X '+pos[0].toFixed(2)+'　Y '+pos[1].toFixed(2)+'　Z '+pos[2].toFixed(2)+' m':'X —　 Y —　 Z —');
+  label('elapsed',s.elapsed!=null?fmt(s.elapsed):'—');
+  label('length',p?p.meters.toFixed(1)+' m':'—');
+  for(const k of ['lidar','imu']) label(k,recording()&&!frozen&&s[k+'_hz']!=null?s[k+'_hz'].toFixed(1)+' Hz':'—');
+  label('bytes',s.bytes!=null?(s.bytes/1048576).toFixed(0)+' MiB':'—');
+  label('free',online?s.free_gib+' GiB':'—');
+  label('progress',p?(s.queued>0&&recording()?'待处理 '+s.queued+' 帧':p.poses.toLocaleString()+' 位姿'):'—');
+  label('vox',loaded?loaded.toLocaleString():'—');
+  label('imuGaps',p?p.imu_gaps:'—');label('gaps',p?p.gaps+' / '+p.single:'—');
+  label('overlap',p && p.overlap>=0?p.overlap+'% 重合':'待重访');
+  label('hint',p?.jumps?'曾出现帧间位移超过 35 cm，请核对轨迹和墙线。':
+    p && p.overlap>=0?'当前近处回波与旧体素的重合比例，仅用于发现重影，不能换算成漂移距离。':
+    '橙色扫描与旧墙线错开时请检查重影。紫色标出最近约 8 秒首次扫到的区域。空白只表示未见回波。');
+}
+
+let queued=null;
+async function run(action,body={}){
+  if(busy){if(['status','preview'].includes(busy) && action!=='preview')queued=[action,body];return}
+  clearTimeout(timer);
+  const initial=action==='status'&&!lastUpdate&&!online;
+  busy=action;warning='';render();
+  try{
+    const reply=await fetch('/api/record/'+action,{method:'POST',
+      headers:{'Content-Type':'application/json','X-M20-Recorder':'1'},body:JSON.stringify(body)});
+    const next=await reply.json();
+    if(!next.ok){
+      if(!next.connected)online=false;
+      if(!initial)warning=next.error||'请求未完成，请刷新。';
+    }else if(action==='download'){
+      state.local_file=next.filename;
+      await view.openMap(next.filename);
+    }else if(action==='disconnect'){
+      online=false;
+    }else{
+      online=!!next.connected;lagging=false;lastUpdate=Date.now();
+      if(next.id!==activeId)clearMap(next.id);
+      append(next);
+      delete next.cloud;delete next.trail;delete next.recent;
+      const changed = next.local_file && next.local_file!==state.local_file;
+      state=next;
+      if(changed || next.synced_maps?.length || action==='sync'){
+        await refreshMapList(false);
+        if(next.synced_maps?.length)showToast('已同步到地图列表 · '+next.synced_maps.join('、'));
+      }
+      if(action==='start'||action==='rebuild'){el('name').value='';el('name').placeholder=stamp()}
+    }
+  }catch(e){
+    online=false;warning='无法更新机载状态，请重新连接。';
+  }finally{
+    busy='';render();
+    if(queued){
+      const [a,b]=queued;queued=null;
+      if(online || a==='connect'){run(a,b);return}
+    }
+    if(online && (!view.hidden || active())){
+      const backlog=state.preview && (loaded<state.preview.voxels||poses<state.preview.poses);
+      const requestMap=!view.hidden && (recording()||backlog);
+      const delay=view.hidden?2000:backlog?80:recording()?600:active()?1400:7000;
+      timer=setTimeout(()=>requestMap?run('preview',{id:state.id,offset:loaded,pose:poses}):run('status'),delay);
+    }
+  }
+}
+el('connect').onclick=()=>run(online?'disconnect':'connect');
+el('refresh').onclick=()=>run('sync');
+el('btnRefreshMaps').addEventListener('click',()=>{ if(online && !active())run('sync') });
+view.addEventListener('viewchange',()=>{
+  if(!view.hidden){
+    resize();
+    if(!busy)run('status');
+  } else if(!active()) clearTimeout(timer);
+});
+el('new').onclick=()=>{replay=false;warning='';render()};
+el('old').onclick=()=>{replay=true;warning='';render()};
+el('name').placeholder=stamp();
+el('start').onclick=()=>{
+  const name=el('name').value.trim()||el('name').placeholder;
+  if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/.test(name)){
+    warning='请用字母、数字或下划线开头，允许短横线和点。';render();return;
+  }
+  if(replay){
+    if(confirm('确认当前没有导航任务，使用 '+el('bag').value+' 重建 '+name+'.pcd？'))
+      run('rebuild',{name,bag:el('bag').value});
+  }else if(confirm('在机器狗上录制 '+name+'？请确认无导航任务，并保持静止等待 BIEVR 就绪。'))
+    run('start',{name});
+};
+el('stop').onclick=()=>{
+  if(confirm('结束 '+state.name+' 的录制并进行回环优化？'))run('stop',{id:state.id});
+};
+el('download').onclick=()=>{
+  if(state.local_file) view.openMap(state.local_file);
+  else run('download',{id:state.id});
+};
+setInterval(()=>{
+  if(online && active() && Date.now()-lastUpdate>4500 && !lagging){lagging=true;render()}
+},1000);
+clearMap('');render();run('status');
+})();
+</script>

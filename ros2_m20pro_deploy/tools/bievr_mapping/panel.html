@@ -1,0 +1,80 @@
+<style>
+#workModes { display:inline-flex; flex-shrink:0; gap:3px; border-radius:10px; padding:3px; background:#edf2f5 }
+#workModes button { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; color:#475569;
+  border:none; border-radius:7px; font:600 12px var(--sans); white-space:nowrap; background:transparent; cursor:pointer }
+#workModes [aria-pressed=false]:hover { color:#075f54; background:#e0eceb }
+#workModes [aria-pressed=true] { color:#fff; background:#047565; box-shadow:0 1px 2px #142d4220 }
+#recOpen:before { content:""; width:7px; height:7px; border:1.5px solid currentColor; border-radius:100% }
+#recOpen.capturing:before { background:#fc5546; border-color:#ef5043 }
+#recTools { margin-left:auto; display:flex; gap:10px; align-items:center }
+#recTools[hidden], #recView[hidden], body.recording-view .tb-center { display:none }
+#recView { position:fixed; z-index:25; inset:54px 0 0; overflow:auto }
+body.recording-view .app>.workspace { visibility:hidden }
+#recTools .badge { color:#546c80; display:flex; align-items:center; gap:6px; font-weight:600; white-space:nowrap }
+#recTools .badge:before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor }
+#recTools .ok { color:#047565 }
+#recTools .warn { color:#b45309 }
+#recTools button { border-radius:7px; border:1px solid var(--border); background:white; padding:7px 12px; white-space:nowrap; font:600 12px var(--sans); cursor:pointer }
+#recTools button.primary { color:white; background:#047565; border-color:#047565 }
+#recTools button:disabled { opacity:.6 }
+#mapSelect { max-width:196px }
+.map-select-wrap::after { right:42px }
+@media(max-width:1250px){.tb-left .brand-title-wrap{display:none}}
+@media(max-width:995px){.tb-left .brand-logo{display:none} #mapSelect{max-width:136px} #recTools .badge{font-size:0;gap:0}}
+@media(max-width:790px){#workModes button{padding:7px 8px} .topbar{padding:0 7px;gap:5px} #mapSelect{max-width:103px} .tb-left{gap:5px}}
+@media(max-width:690px){body.recording-view .map-select-wrap{display:none!important}.tb-center{display:none} #recTools .badge{display:none} #workModes button{font-size:11px}}
+</style>
+<nav id="workModes" aria-label="控制台页面">
+  <button type="button" id="editorOpen" aria-pressed="true">地图规划</button>
+  <button type="button" id="recOpen" aria-pressed="false">录制地图</button>
+</nav>
+<div id="recTools" hidden><span class="badge" id="network">未连接 GOS</span><button type="button" id="connect" class="primary">连接机器狗</button></div>
+<section id="recView" aria-label="实时录制地图" hidden></section>
+<script>
+(() => {
+  const view = document.getElementById('recView');
+  const tools = document.getElementById('recTools');
+  const rec = document.getElementById('recOpen');
+  const edit = document.getElementById('editorOpen');
+  const select = document.getElementById('mapSelect');
+  const editor = document.querySelector('.app > .workspace');
+  const title = document.title;
+  document.querySelector('.map-select-wrap').before(document.getElementById('workModes'));
+  document.querySelector('.tb-right').before(tools);
+  function switchView(show, writeHistory=true) {
+    if (writeHistory && show !== (location.pathname === '/record')) {
+      history.pushState(null, '', show ? '/record' : '/');
+    }
+    document.title = show ? '录制地图 · M20 PRO' : title;
+    document.body.classList.toggle('recording-view', show);
+    view.hidden = tools.hidden = !show;
+    editor.inert = show;
+    rec.setAttribute('aria-pressed', String(show));
+    edit.setAttribute('aria-pressed', String(!show));
+    view.dispatchEvent(new Event('viewchange'));
+    if (!show && writeHistory) refreshMapList(false);
+  }
+  edit.onclick = () => switchView(false);
+  rec.onclick = () => switchView(true);
+  window.addEventListener('popstate', () => switchView(location.pathname === '/record', false));
+  select.addEventListener('change', () => {
+    if(!view.hidden) switchView(false);
+  }, true);
+  view.openMap = async filename => {
+    await refreshMapList(false);
+    if (![...select.options].some(opt=>opt.value===filename)) {
+      showToast('本地列表未找到该地图，请点同步重新获取。',true);
+      return;
+    }
+    const changed = select.value !== filename;
+    if (changed && (state.waypoints.length || state.sim.running) &&
+        !confirm('切换地图会清空当前路线和仿真进度。已保存并继续吗？')) return;
+    switchView(false);
+    if (changed) {
+      select.value = filename;
+      await onMapSelected();
+    }
+  };
+  switchView(location.pathname === '/record', false);
+})();
+</script>

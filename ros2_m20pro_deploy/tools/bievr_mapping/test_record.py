@@ -1,0 +1,217 @@
+"""Regression checks for desktop and GOS mapping. No SSH, Docker or robot required."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+import threading
+from urllib import error, request
+
+import pytest
+import numpy as np
+
+import desktop
+import record
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/planner/plan_manage/scripts"))
+import map_route_editor as editor
+
+
+def test_http_scope(tmp_path, monkeypatch):
+    state = editor.EditorAppState(maps_dir=tmp_path, routes_dir=tmp_path)
+    for enabled in ("0", "1"):
+        monkeypatch.setenv("M20_DESKTOP_CAPTURE", enabled)
+        http = editor.create_http_server(state, host="127.0.0.1", port=0)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{http.server_port}"
+            with request.urlopen(url) as page:
+                content = page.read()
+                assert (b'id="recOpen"' in content) == (enabled == "1")
+            if enabled == "1":
+                with request.urlopen(url + "/record") as page:
+                    content = page.read()
+                    assert b'id="map"' in content and b'id="start"' in content
+                    assert b'id="mapSelect"' in content and b'id="editorOpen"' in content
+                    assert b"history.pushState" in content and b"link.target='_blank'" not in content
+            headers = {"Origin": url, "X-M20-Recorder": "1", "Content-Type": "application/json"}
+            def status(h):
+                return request.urlopen(request.Request(url + "/api/record/status", b"{}", h))
+            for h in ({}, dict(headers, Origin="http://localhost")):
+                with pytest.raises(error.HTTPError) as exc:
+                    status(h)
+                assert exc.value.code == 403
+            if enabled == "1":
+                with status(headers) as response:
+                    assert json.load(response)["connected"] is False
+            else:
+                with pytest.raises(error.HTTPError) as exc:
+                    status(headers)
+                assert exc.value.code == 403
+        finally:
+            http.shutdown()
+            thread.join()
+            http.server_close()
+
+
+def test_job_guards(tmp_path, monkeypatch):
+    monkeypatch.setattr(record, "MAPS", tmp_path)
+    monkeypatch.setattr(record, "STATE", tmp_path / "current.json")
+    record.target("mine").touch()
+    with pytest.raises(RuntimeError):
+        record.target("mine")
+    with pytest.raises(RuntimeError):
+        record.target("bad/name")
+    record.store(dict(id="1"*16, phase="starting"))
+    with pytest.raises(RuntimeError):
+        record.stop("2"*16)
+    for action, body in (("rebuild", {"name": "good", "bag": "../other"}),
+                         ("stop", {"id": "bad"}), ("worker", {}), ("start", {"name": ""})):
+        with pytest.raises(ValueError):
+            desktop.arguments(action, body)
+
+
+def test_reconnect_preview(tmp_path, monkeypatch):
+    token = "f"*16
+    monkeypatch.setattr(record, "WEB", tmp_path)
+    live = tmp_path / token / "live"
+    live.mkdir(parents=True)
+    cloud = struct.pack("<hhhH", -2, 1, 5, 1) * 60001
+    path = struct.pack("<ffff", 1, 2, 3, .5) * 20
+    (live / "cloud.bin").write_bytes(cloud)
+    (live / "trail.bin").write_bytes(path)
+    (live / "recent.bin").write_bytes(cloud[:8])
+    monkeypatch.setattr(record, "status", lambda: dict(id=token, preview=dict(voxels=60001, poses=20)))
+    first = record.main(desktop.arguments("preview", dict(id=token)))
+    last = record.main(desktop.arguments("preview", dict(id=token, offset=60000, pose=20)))
+    assert base64.b64decode(first["cloud"]) + base64.b64decode(last["cloud"]) == cloud
+    assert base64.b64decode(first["trail"]) == path and not last["trail"]
+    assert base64.b64decode(last["recent"]) == cloud[:8]
+    with pytest.raises(RuntimeError):
+        record.preview("c"*16, 0, 0)
+    with pytest.raises(ValueError):
+        desktop.arguments("preview", dict(id=token, offset=-1))
+
+
+def test_raw_capture_pipeline(tmp_path, monkeypatch):
+    monkeypatch.setattr(record, "WEB", tmp_path)
+    monkeypatch.setattr(record, "STATE", tmp_path / "current.json")
+    monkeypatch.setattr(record, "BAGS", tmp_path / "bags")
+    bag = record.BAGS / "sample"
+    bag.mkdir(parents=True)
+    v = dict(id="0"*16, phase="starting", bag="sample")
+    record.jobdir(v).mkdir()
+    record.store(v)
+    monkeypatch.setattr(record, "running", lambda: True)
+    monkeypatch.setattr(record, "DATA", tmp_path)
+    def fake_capture(cmd, **kwargs):
+        assert "exec python3 /mapper/capture.py" in cmd[-1]
+        assert "--user" in cmd and not any("planner.launch" in x for x in cmd)
+        (bag / "metadata.yaml").write_text("/m20/imu\n/LIDAR/POINTS\n")
+        (bag / "sample.db3").touch()
+        (record.jobdir(v) / "sensors.json").write_text('{"ready":true,"lidar_hz":10,"imu_hz":200}')
+        assert record.status()["phase"] == "recording"
+        assert record.stop(v["id"])["phase"] == "closing"
+        return 0
+    monkeypatch.setattr(record.subprocess, "call", fake_capture)
+    record.record(v)
+    assert record.status()["bags"] == ["sample"]
+
+
+def test_download_pcd(tmp_path, monkeypatch):
+    r = desktop.DesktopRecorder(tmp_path)
+    token = "c"*16
+    pcd = (b"FIELDS x y z intensity\nPOINTS 5000\nDATA binary\n" +
+           struct.pack("<ffff", 0, 0, 0, 1)*2500 + struct.pack("<ffff", 0, 0, 2, 1)*2500)
+    def remote(args, out=None):
+        if out is None:
+            return dict(id=token, phase="done", points=5000, name="stairs")
+        out.write(pcd)
+    monkeypatch.setattr(r, "_run", remote)
+    args = ["download", token]
+    first = r._download(args)["filename"]
+    assert first == r._download(args)["filename"]
+    assert record.validate(tmp_path / first) == 5000
+    (tmp_path / first).write_bytes(b"original")
+    assert first != r._download(args)["filename"]
+    assert (tmp_path / first).read_bytes() == b"original"
+    pcd = pcd[:-1]
+    with pytest.raises(RuntimeError):
+        r._download(args)
+    r.session.cleanup()
+
+
+def test_reconnect_sync_archived_maps(tmp_path, monkeypatch):
+    maps = tmp_path / 'maps'
+    maps.mkdir()
+    local = tmp_path / 'editor'
+    local.mkdir()
+    monkeypatch.setattr(record, 'ROOT', tmp_path)
+    monkeypatch.setattr(record, 'MAPS', maps)
+    token = "a"*16
+    past = "b"*16
+    for name, job in [('stairs', token), ('previous', past), ('unpublished', "c"*16)]:
+        folder = tmp_path / 'results' / ('web_'+job+'_map')
+        folder.mkdir(parents=True)
+        src = folder / 'bievr_loop.pcd'
+        src.write_bytes(b"POINTS 5000\nDATA binary\n" + struct.pack('<ffff', 0, 0, 1, 1)*5000)
+        if name != 'unpublished':
+            (maps / (name+'.pcd')).hardlink_to(src)
+    (maps/'nonweb.pcd').write_bytes(b"other")
+    (local/'stairs.pcd').write_bytes(b"old local map")
+    (local/'stairs.stairwell_zones.json').write_text('{}')
+    r = desktop.DesktopRecorder(local)
+    calls = []
+    def run(args, out=None):
+        calls.append(args)
+        if args == ['catalog']:
+            return dict(ok=True, **record.catalog())
+        if args[0] == 'track':
+            return b'ox,oy,oz\n0,0,0\n1,0,-.1\n2,0,-.2\n'
+        if args[0] == 'download':
+            path = next(p for k, _, p in record.saved_web_maps() if k == args[1])
+            out.write(path.read_bytes())
+    monkeypatch.setattr(r, '_run', run)
+    r._sync_saved(dict(id=token, phase='recording'))
+    assert not calls
+    s = dict(id=token, phase='done')
+    r._sync_saved(s)
+    assert s['local_file'] == f'stairs_{token}.pcd'
+    assert set(s['synced_maps']) == {s['local_file'],'previous.pcd'}
+    assert (local/'stairs.pcd').read_bytes() == b'old local map'
+    sidecar = (local/s['local_file']).with_suffix('.bievr.json')
+    assert json.loads(sidecar.read_text())['id'] == token and len(calls)==5
+    assert not (local/'stairs.bievr.json').exists()
+    assert editor.read_track(local/s['local_file'])[-1,2] == -.2
+    r._sync_saved(s)
+    assert len(calls)==5
+    r._sync_saved(s, force=True)
+    assert len(calls)==6 and not s['synced_maps']
+    sidecar.write_text('{"sha256":"other","xyz":[[0,0,0],[1,0,0],[2,0,0]]}')
+    assert editor.read_track(local/s['local_file']) is None
+    meta = record.catalog()['maps'][0]
+    meta['sha256'] = hashlib.sha256(b"bad transfer").hexdigest()
+    with pytest.raises(RuntimeError):
+        r._download(['download',meta['id']],meta)
+    r.session.cleanup()
+
+
+def test_body_preview_sloped_ground_and_storey_isolation():
+    x, y = np.mgrid[0:8:.10, -1:1:.10].reshape(2, -1)
+    floor = np.c_[x, y, -.56-.21*x]
+    hits = floor[::20] + [0., 0., .45]
+    points = np.vstack((floor, hits, floor+[0., 0., 2.8]))
+    original = points.copy()
+    path = np.arange(0., 8., .25)
+    poses = np.c_[path, path*0, -.21*path]
+    plan = editor.floor_preview(points, -.05)
+    preview = editor.body_preview(points, plan, poses, True)
+    assert preview['relative'] and abs(preview['start_ground']+.56)<.02
+    assert preview['ground'] and len(preview['hits'])==len(hits)
+    assert np.array_equal(original, points)
+    for track, single in [(poses, False), (None, True),
+                          (np.vstack([poses, poses+[0,0,3]]), True)]:
+        fixed = editor.body_preview(points, plan, track, single)
+        assert not fixed['relative'] and 'track' not in fixed

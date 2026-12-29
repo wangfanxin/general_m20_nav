@@ -1,0 +1,11 @@
+calibration:
+  translation: [0,0,0]
+  rotation: [1,0,0,0,1,0,0,0,1]
+lidar:
+  min_range_m: 0.15
+  max_range_m: 30.0
+topics:
+  imu: /m20/imu
+  pointcloud: /LIDAR/POINTS
+debug:
+  dashboard: false
