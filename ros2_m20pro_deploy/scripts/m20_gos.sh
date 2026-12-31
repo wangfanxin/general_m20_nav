@@ -19,7 +19,7 @@
 #   ./scripts/m20_gos.sh check                                  # S1 传感器门禁体检 (~10Hz / ~200Hz)
 #   ./scripts/m20_gos.sh map-start <你的地图名>                 # Step 0 后台建图，默认仅录 IMU 与里程计
 #   ./scripts/m20_gos.sh map-stop  [<你的地图名>]               # 优雅 SIGINT 存图并自动校验
-#   ./scripts/m20_gos.sh reloc-start <你的地图.pcd>             # 后台启动 Super-LIO 重定位
+#   ./scripts/m20_gos.sh reloc-start <你的地图.pcd>             # 后台启动地图对应的重定位
 #   ./scripts/m20_gos.sh route-record <你的路线名> <你的地图.pcd> # 前台示教录 Mode 3 路线 + 自动反向校验
 #   ./scripts/m20_gos.sh editor <你的地图.pcd> 8088             # 后台启动独立 Web 控制台
 #   ./scripts/m20_gos.sh nav-dryrun --pcd <你的地图.pcd> ...    # S1b 空跑 (仅发 /cmd_vel_dryrun)
@@ -34,14 +34,22 @@ set -eo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WS_HOST_DIR="${M20_WS_HOST_DIR:-$(cd "${REPO_DIR}/.." && pwd)}"
+REPO_PARENT="$(cd "${REPO_DIR}/.." && pwd)"
+WS_HOST_DIR="${M20_WS_HOST_DIR:-${REPO_PARENT}}"
+if [[ "${REPO_PARENT##*/}" == m20-mapping-nav && -d "${REPO_PARENT}/../m20-bievr" ]]; then
+  WS_HOST_DIR="${M20_WS_HOST_DIR:-$(cd "${REPO_PARENT}/.." && pwd)}"
+  : "${M20_CONTAINER_NAME:=m20_mapping_nav}"
+  # The split policy assigns auxiliary processes to the little cores.
+  : "${M20_CPUSET:=0-7}"
+fi
 DATA_HOST_DIR="${M20_DATA_HOST_DIR:-${WS_HOST_DIR}/data}"
 
 GOS_HOST="${M20_GOS_HOST:-10.21.31.104}"
 CONTAINER_NAME="${M20_CONTAINER_NAME:-scan_planner_m20pro}"
 ROBOT_ENV=(-e "M20_GOS_DDS_IP=${M20_GOS_DDS_IP:-10.21.31.104}"
            -e "M20_AOS_HOST=${M20_AOS_HOST:-10.21.31.103}"
-           -e "M20_BASIC_SERVER_PORT=${M20_BASIC_SERVER_PORT:-30001}")
+           -e "M20_BASIC_SERVER_PORT=${M20_BASIC_SERVER_PORT:-30001}"
+           -e "M20_CLEARANCE_FILE=${M20_CLEARANCE_FILE:-}")
 IMAGE_NAME="${M20_DOCKER_IMAGE:-m20-scan-planner:humble-arm64}"
 CPUSET="${M20_CPUSET:-4-7}"
 CPU_PROFILE="${M20_CPU_PROFILE:-split}"
@@ -80,7 +88,7 @@ print_help() {
 用法: ./scripts/m20_gos.sh <command> [args...]
 
 核心流程命令:
-  up                                  启动/确保 GOS 持久容器 (CPUs 4-7) 与 /IMU->/m20/imu 转发
+  up                                  启动/确保 GOS 持久容器与 /IMU->/m20/imu 转发
   build [--fast]                      容器内编译真机包 (默认全量 10 包; 加 --fast 仅增量编 scan_planner)
   check [seconds]                     S1 传感器体检 (核查 /LIDAR/POINTS ~10Hz 与 /m20/imu ~200Hz, 默认 5s)
   check-chassis [seconds]             底盘控制前提体检 (FastDDS 核查 /MOTION_INFO RL=17、步态、高度、/HES_STATUS)
@@ -92,8 +100,9 @@ print_help() {
   map-stop  [<你的地图名>]            发送 SIGINT 等待 Super-LIO 落盘与 rosbag2 完整收尾，自动校验地图
                                       (不传地图名时自动读取上次 map-start 记录的地图名)
 
+  pct-build <地图名> [--check]         在容器内生成或校验上游 PCT 静态地图，不下发路线
   reloc-start [<你的地图.pcd>|--pcd <你的地图.pcd>] [--init-pose x,y,z,r,p,yaw_deg]
-                                      后台启动 Super-LIO 重定位 + world->base_link TF
+                                      后台启动地图对应的重定位 + world->base_link TF
   route-record <你的路线名> <你的地图.pcd> [--auto-dist M]
                                       前台示教录制 Mode 3 路线 (每点自动落盘防断网，退出自动反向并校验)
   editor [<你的地图.pcd>|--pcd <你的地图.pcd>] [port|--port N]
@@ -102,7 +111,7 @@ print_help() {
   nav-dryrun --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
                                       S1b 空跑预演 (仅发 /cmd_vel_dryrun；不传 --route 时由网页交互选点发车)
   nav-live   --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
-                                      实车闭环导航 (默认 flat，已标定楼梯区切 stair，--gait stair 设置全程楼梯)
+                                      实车闭环导航 (默认 flat，路线自动识别梯段切 stair，--gait stair 设置全程楼梯)
   --stair-up-vx 0.40                  踏步确认后的直线上行目标，默认 0.40，设为 0 关闭提速
 
 运维与观测命令:
@@ -118,7 +127,7 @@ print_help() {
   M20_GOS_HOST=10.21.31.104                        M20_WS_HOST_DIR=/var/opt/robot/data/fyp_nav_ws
   M20_DATA_HOST_DIR=/var/opt/robot/data/fyp_nav_ws/data
   M20_CONTAINER_NAME=scan_planner_m20pro           M20_DOCKER_IMAGE=m20-scan-planner:humble-arm64
-  M20_CPUSET=4-7 (仅新容器)                        ROS_DOMAIN_ID=0
+  M20_CPUSET=4-7 (独立 m20-mapping-nav 默认 0-7，仅新容器)  ROS_DOMAIN_ID=0
   M20_CPU_PROFILE=split|shared|off (默认 split)
 EOF
 }
@@ -169,12 +178,16 @@ sync_repo_data() {
   if [[ -d "${repo_maps}" ]]; then
     for f in "${repo_maps}"/*.pcd; do
       if [[ -f "$f" && ! -e "${ws_maps}/${f##*/}" ]]; then
+        local marker="${f%.pcd}.localization.json"
+        if [[ -f "$marker" ]]; then
+          cp -n "$marker" "${ws_maps}/" || { echo "[WARN] Could not seed $marker" >&2; continue; }
+        fi
         cp -n "$f" "${ws_maps}/" || echo "[WARN] Could not seed $f" >&2
       fi
     done
   fi
   if [[ -d "${repo_routes}" ]]; then
-    for f in "${repo_routes}"/*.stairwell_zones.json "${repo_routes}"/*.yaml; do
+    for f in "${repo_routes}"/*.yaml; do
       if [[ -f "$f" && ! -e "${ws_routes}/${f##*/}" ]]; then
         cp -n "$f" "${ws_routes}/" || echo "[WARN] Could not seed $f" >&2
       fi
@@ -211,6 +224,10 @@ ensure_container() {
   fi
 
   echo "[GOS] Creating persistent detached container '${CONTAINER_NAME}' (cpuset=${CPUSET})..."
+  local -a lio_mount=()
+  if [[ -d "${WS_HOST_DIR}/m20-bievr" ]]; then
+    lio_mount=(-v "${WS_HOST_DIR}/m20-bievr:/ws/m20-bievr:ro")
+  fi
   # 分别挂载当前仓库目录与持久化数据目录，兼容任意 GitHub clone 目录名 (如 fyp-scan-simulation / ros2_m20pro_deploy / SCAN-Planner-Ros2)
   "${DOCKER_CMD[@]}" run -dit \
     --name "${CONTAINER_NAME}" \
@@ -224,6 +241,7 @@ ensure_container() {
     -e "CYCLONEDDS_URI=file://${CONTAINER_REPO_DIR}/docker/cyclonedds_m20.xml" \
     -v "${REPO_DIR}:${CONTAINER_REPO_DIR}" \
     -v "${DATA_HOST_DIR}:/ws/data" \
+    "${lio_mount[@]}" \
     -w "${CONTAINER_REPO_DIR}" \
     "${IMAGE_NAME}" bash >/dev/null
   echo "[OK] Container '${CONTAINER_NAME}' is up (survives SSH/WiFi disconnects)."
@@ -303,13 +321,13 @@ fi
 stop_workloads() {
   run_in_container '
 echo "[GOS] Sending graceful SIGINT to running mapping/reloc/navigation/bag processes..."
-PIDS=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(twist_to_nav_cmd_bridge\.py|map_route_editor\.py|scan_planner_node|closed_loop_controller|reference_path_publisher\.py|base_link_cloud_filter_node|odom_to_tf\.py|map_pub|relocation_node|super_lio_node|ros2 bag record|ros2 launch (scan_planner|super_lio))/ {print $1}'\'')
+PIDS=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(twist_to_nav_cmd_bridge\.py|map_route_editor\.py|scan_planner_node|closed_loop_controller|reference_path_publisher\.py|base_link_cloud_filter_node|odom_to_tf\.py|map_pub|bievr_localize|relocation_node|super_lio_node|ros2 bag record|ros2 launch (scan_planner|super_lio))/ {print $1}'\'')
 if [[ -n "${PIDS}" ]]; then
   echo "${PIDS}" | xargs -r kill -INT 2>/dev/null || true
 fi
 
 for _ in $(seq 1 30); do
-  LEFT=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(super_lio_node|relocation_node|scan_planner_node|closed_loop_controller|base_link_cloud_filter_node|twist_to_nav_cmd_bridge\.py|map_route_editor\.py|ros2 bag record)/ {print $1}'\'')
+  LEFT=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(super_lio_node|bievr_localize|relocation_node|scan_planner_node|closed_loop_controller|base_link_cloud_filter_node|twist_to_nav_cmd_bridge\.py|map_route_editor\.py|ros2 bag record)/ {print $1}'\'')
   if [[ -z "${LEFT}" ]]; then
     echo "[OK] All workload processes stopped cleanly."
     exit 0
@@ -422,8 +440,8 @@ cmd_map_start() {
   ensure_imu_relay
   stop_workloads
   run_in_container "
-if [[ -e /ws/data/maps/${map_file} || -e /ws/data/routes/${map_stem}.stairwell_zones.json ]]; then
-  echo '[ERROR] Map or stair calibration already exists. Choose a new name.' >&2
+if [[ -e /ws/data/maps/${map_file} ]]; then
+  echo '[ERROR] Map already exists. Choose a new name.' >&2
   exit 1
 fi
 # Keep any unfinished Super-LIO fragments available for recovery.
@@ -559,7 +577,16 @@ fi
 "
 }
 
+require_mapping_idle() {
+  if [[ "$IN_CONTAINER" == false && -d "$WS_HOST_DIR/m20-bievr" ]] &&
+     systemctl is-active --quiet m20-bievr-record; then
+    echo "[ERROR] 录制或重建任务运行中，请先等待任务结束。" >&2
+    return 1
+  fi
+}
+
 cmd_reloc_start() {
+  require_mapping_idle
   local pcd_arg=""
   local init_pose=""
   local positional=()
@@ -588,10 +615,18 @@ if [[ ! -f \"${pcd_arg}\" ]]; then
   ls -1 /ws/data/maps/*.pcd 2>/dev/null || echo '        (none)' >&2
   exit 1
 fi
+if [[ -e \"${pcd_arg%.pcd}.localization.json\" || -L \"${pcd_arg%.pcd}.localization.json\" ]]; then
+  echo '[GOS] Starting BIEVR with map and profile verification.'
+  python3 /ws/m20-bievr/mapper/start_localizer.py --verify \"${pcd_arg}\" || exit 1
+  nohup python3 scripts/m20_cpu.py python3 /ws/m20-bievr/mapper/start_localizer.py \
+    \"${pcd_arg}\" \"${init_pose:-0,0,0,0,0,0}\" /LIDAR/POINTS /m20/imu \
+    </dev/null >/ws/data/logs/reloc.log 2>&1 &
+else
 echo '[GOS] Launching background Super-LIO relocalization on ${pcd_arg} (init_pose=${init_pose:-0,0,0,0,0,0})...'
 nohup ros2 launch super_lio m20_relocation.launch.py \"launch-prefix:=python3 scripts/m20_cpu.py\" \
   imu_topic:=/m20/imu save_map_dir:=${map_dir} map_name:=${map_name} ${init_arg} rviz:=false \
   </dev/null >/ws/data/logs/reloc.log 2>&1 &
+fi
 LAUNCH_PID=\$!
 if [[ -f /ws/SCAN-Planner-Ros2/src/planner/plan_manage/scripts/odom_to_tf.py ]]; then
   nohup python3 scripts/m20_cpu.py python3 /ws/SCAN-Planner-Ros2/src/planner/plan_manage/scripts/odom_to_tf.py \
@@ -636,8 +671,8 @@ cmd_route_record() {
 
   ensure_container
   run_in_container_tty "
-if ! ps -eo comm=,args= | awk '\$1 != \"bash\" && \$1 != \"sh\" && \$1 != \"awk\" && \$0 ~ /(relocation_node|super_lio_node)/ {ok=1} END{exit !ok}'; then
-  echo '[WARN] No Super-LIO node running yet. Start relocalization first:'
+if ! ps -eo comm=,args= | awk '\$1 != \"bash\" && \$1 != \"sh\" && \$1 != \"awk\" && \$0 ~ /(bievr_localize|relocation_node|super_lio_node)/ {ok=1} END{exit !ok}'; then
+  echo '[WARN] No localization node running yet. Start relocalization first:'
   echo '       ./scripts/m20_gos.sh reloc-start ${pcd_arg}'
   exit 1
 fi
@@ -704,6 +739,7 @@ echo 'Open in browser: http://${GOS_HOST}:${port}'
 }
 
 cmd_nav() {
+  require_mapping_idle
   local mode_kind="$1"
   shift
   local pcd=""
@@ -714,9 +750,7 @@ cmd_nav() {
   local no_editor=false
   local auto_gait="true"
   local stair_up_vx="0.40"
-  local stair_skeleton=""
   local init_pose=""
-  local zones_file=""
   local positional=()
 
   while [[ $# -gt 0 ]]; do
@@ -734,9 +768,7 @@ cmd_nav() {
           exit 2
         fi
         stair_up_vx="$2"; shift 2 ;;
-      --stair-skeleton) [[ $# -ge 2 ]] || { echo "[ERROR] --stair-skeleton requires a value" >&2; exit 2; }; stair_skeleton="$2"; shift 2 ;;
       --init-pose)      [[ $# -ge 2 ]] || { echo "[ERROR] --init-pose requires a value" >&2; exit 2; }; init_pose="$2"; shift 2 ;;
-      --zones)          [[ $# -ge 2 ]] || { echo "[ERROR] --zones requires a value" >&2; exit 2; }; zones_file="$2"; shift 2 ;;
       --*)
         echo "[ERROR] Unknown nav argument: $1" >&2
         exit 2
@@ -755,12 +787,6 @@ cmd_nav() {
   fi
   pcd="$(resolve_gos_pcd "${pcd}")"
   route="$(resolve_gos_route "${route}")"
-  if [[ -n "${stair_skeleton}" && "${stair_skeleton}" != /* ]]; then
-    stair_skeleton="/ws/data/routes/${stair_skeleton}"
-  fi
-  if [[ -n "${zones_file}" && "${zones_file}" != /* ]]; then
-    zones_file="/ws/data/routes/${zones_file}"
-  fi
 
   local bridge_flag="--dryrun"
   if [[ "${mode_kind}" == "live" ]]; then
@@ -777,18 +803,12 @@ cmd_nav() {
   fi
 
   echo "[NAV] straight stair ascent target ${stair_up_vx} m/s (0 disables boost)"
-  local zone_check=""
-  if [[ -n "$zones_file" ]]; then
-    zone_check="--zones $(printf '%q' "$zones_file")"
-  fi
   local extra_flags=(--stair-up-vx "${stair_up_vx}")
   [[ -n "${route}" ]] && extra_flags+=(--route "${route}")
   [[ "${no_editor}" == "true" ]] && extra_flags+=(--no-editor)
   [[ -n "${editor_port}" ]] && extra_flags+=(--editor-port "${editor_port}")
   [[ -n "${auto_gait}" ]] && extra_flags+=(--auto-gait "${auto_gait}")
-  [[ -n "${stair_skeleton}" ]] && extra_flags+=(--stair-skeleton "${stair_skeleton}")
   [[ -n "${init_pose}" ]] && extra_flags+=(--init-pose "${init_pose}")
-  [[ -n "${zones_file}" ]] && extra_flags+=(--zones "${zones_file}")
 
   local extra_flags_escaped=""
   local flag_item
@@ -820,7 +840,7 @@ if [[ -n \"${route}\" ]]; then
   fi
   echo '[GOS] Validating preloaded route before launch...'
   python3 /ws/SCAN-Planner-Ros2/src/planner/plan_manage/scripts/validate_route.py --check-corridor \
-    --route \"${route}\" --pcd \"${pcd}\" --body-height \"${body_height}\" ${zone_check}
+    --route \"${route}\" --pcd \"${pcd}\" --body-height \"${body_height}\"
 else
   echo '[GOS] Interactive Web Editor mode: robot will hold in WAIT_TARGET until you send a goal/path from browser.'
 fi
@@ -858,7 +878,7 @@ cmd_status() {
   ensure_container
   run_in_container '
 echo "=== Active ROS 2 Processes ==="
-PROCS=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(m20_imu_relay\.py|super_lio_node|relocation_node|scan_planner_node|closed_loop_controller|twist_to_nav_cmd_bridge\.py|map_route_editor\.py|base_link_cloud_filter_node|odom_to_tf\.py|reference_path_publisher\.py|map_pub|ros2 bag record)/'\'')
+PROCS=$(ps -eo pid=,comm=,args= | awk '\''$2 != "bash" && $2 != "sh" && $2 != "awk" && $0 ~ /(m20_imu_relay\.py|super_lio_node|bievr_localize|relocation_node|scan_planner_node|closed_loop_controller|twist_to_nav_cmd_bridge\.py|map_route_editor\.py|base_link_cloud_filter_node|odom_to_tf\.py|reference_path_publisher\.py|map_pub|ros2 bag record)/'\'')
 if [[ -n "${PROCS}" ]]; then
   echo "${PROCS}"
 else
@@ -981,6 +1001,14 @@ case "${SUBCMD}" in
   check-plan)   cmd_check_plan "$@" ;;
   map-start)    cmd_map_start "$@" ;;
   map-stop)     cmd_map_stop "$@" ;;
+  pct-build)
+    if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && "$2" != --check ) ]]; then
+      echo "Usage: m20_gos.sh pct-build <map> [--check]" >&2
+      exit 2
+    fi
+    pcd_arg="$(resolve_gos_pcd "$1")"
+    run_in_container "exec nice -n 10 python3 tools/pct_preprocess/build.py $(printf '%q' "$pcd_arg") ${2:-}"
+    ;;
   reloc-start)  cmd_reloc_start "$@" ;;
   route-record) cmd_route_record "$@" ;;
   editor)       cmd_editor "$@" ;;

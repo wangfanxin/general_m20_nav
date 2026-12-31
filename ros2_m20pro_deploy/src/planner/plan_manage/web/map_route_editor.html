@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>LYNX M20 PRO | SCAN-PLANNER v2 · 多楼层 3D 点云自主导航控制台 (Mode 3)</title>
+<title>LYNX M20 PRO | PCT + SCAN · PCT 通行地面 · 三维导航 (Mode 3)</title>
 <style>
   :root {
     --bg: #F8FAFC;
@@ -720,52 +720,6 @@
   .fp-group-list {
     display: flex; flex-direction: column; gap: 7px; margin-bottom: 8px;
   }
-  .fp-group {
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 8px 10px;
-    transition: border-color .14s;
-  }
-  .fp-group.active-floor {
-    border-color: #93C5FD;
-    background: #F8FBFF;
-  }
-  .fp-group-hdr {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    margin-bottom: 5px;
-  }
-  .fp-group-title {
-    font-weight: 700; font-size: 11.8px; color: var(--text);
-    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
-  }
-  .fp-group-title:hover { color: var(--primary); }
-  .fp-group-actions { display: flex; gap: 4px; }
-  .fp-chips {
-    display: flex; flex-wrap: wrap; gap: 4.5px;
-  }
-  .fp-chip {
-    display: inline-flex; align-items: center; gap: 3px;
-    background: #FFFFFF;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 2px 6px;
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: var(--text-2);
-  }
-  .fp-chip.portal-chip {
-    background: var(--purple-soft);
-    border-color: #DDD6FE;
-    color: #6D28D9;
-    font-weight: 700;
-  }
-  .fp-empty { font-size: 11px; color: #94A3B8; }
-
-  .action-strip {
-    display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;
-  }
-
   /* 静态校验横条 */
   .val-banner {
     display: flex; align-items: flex-start; gap: 8px;
@@ -783,6 +737,12 @@
     border-color: #A7F3D0;
     color: #065F46;
   }
+  .val-banner.caution {
+    background: #FFFBEB;
+    border-color: #F6CC77;
+    color: #844209;
+  }
+  .val-banner.caution .val-icon { background:#D87A13; color:white; }
   .val-banner.fail {
     background: var(--red-soft);
     border-color: #FECACA;
@@ -797,6 +757,10 @@
   .val-banner.fail .val-icon { background: var(--red); color: #FFFFFF; }
   .val-sub { font-family: var(--mono); font-size: 10.6px; opacity: 0.9; margin-top: 1px; }
   .val-warn-line { font-size: 10.5px; color: #B45309; margin-top: 2px; }
+  #trackCheckBody {font-size:12px;line-height:1.6;color:#455f75;padding:4px 0 8px}
+  #trackCheckBody button {display:block;width:100%;text-align:left;padding:6px 9px;margin-top:5px;
+    color:#7d4217;background:#fff7ed;border:1px solid #fed7aa;border-radius:7px;cursor:pointer}
+  #trackCheckBody button:hover {background:#ffedd5}
 
   /* 折叠面板 details */
   details.acc {
@@ -852,64 +816,6 @@
   input:focus, select.ctrl:focus {
     outline: none; border-color: var(--primary);
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
-  }
-
-  /* 楼层与楼梯间卡片内容 */
-  .floor-info-list {
-    display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px;
-  }
-  .floor-info-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 5px 8px; border-radius: 7px;
-    background: var(--surface-subtle); border: 1px solid #F1F5F9;
-    font-size: 11.5px;
-  }
-  .floor-info-row .fl-main { color: var(--text); }
-  .floor-info-row .fl-main b { font-weight: 700; }
-  .floor-info-row .fl-dh {
-    font-family: var(--mono); font-size: 10.8px; font-weight: 700; color: var(--purple);
-    white-space: nowrap;
-  }
-  .floor-edit-row {
-    display: grid; grid-template-columns: 44px 1fr 28px; gap: 5px; align-items: center;
-    margin-bottom: 5px;
-  }
-
-  .zone-summary-box {
-    margin-top: 9px;
-    padding: 9px 10px;
-    border-radius: 9px;
-    background: var(--purple-soft);
-    border: 1px solid #DDD6FE;
-  }
-  .zone-sum-title {
-    font-weight: 800; font-size: 11.8px; color: #5B21B6;
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  }
-  .zone-sum-bounds {
-    font-family: var(--mono); font-size: 10.5px; color: var(--text-2); margin-top: 3px;
-  }
-  .zone-status-badge {
-    display: inline-flex; align-items: center; gap: 5px;
-    margin-top: 5px; font-size: 10.8px; font-weight: 700;
-    color: #047857;
-  }
-  .zone-status-badge .zdot {
-    width: 7px; height: 7px; border-radius: 50%; background: var(--emerald);
-  }
-  .zone-status-badge.busy { color: #6D28D9; }
-  .zone-status-badge.busy .zdot { background: var(--purple); }
-  .zone-status-badge.unset { color: #B45309; }
-  .zone-status-badge.unset .zdot { background: #F59E0B; }
-
-  .portal-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 6px 8px; border-radius: 7px;
-    background: var(--surface-subtle); border: 1px solid var(--border);
-    margin-bottom: 5px; font-size: 11.2px;
-  }
-  .portal-row code {
-    font-family: var(--mono); font-weight: 700; color: var(--purple);
   }
 
   /* 设置弹窗 */
@@ -983,57 +889,28 @@
   .pf-row.fail .pf-val { color: #B91C1C; font-weight: 700; }
   .pf-row.offline .pf-val { color: var(--muted); }
 
-  /* 自动框定标定按钮 */
-  .btn-auto-cal {
-    background: linear-gradient(135deg, #2563EB, #7C3AED);
-    color: #FFFFFF; border: 1px solid transparent; font-weight: 700;
-  }
-  .btn-auto-cal:hover { filter: brightness(1.06); color: #FFFFFF; }
 
-  /* 楼梯间智能诊断弹窗 */
-  .diag-modal-box {
-    width: 560px; max-width: 94vw; max-height: 88vh; overflow-y: auto;
-    background: #FFFFFF; border: 1.5px solid #FECACA;
-    border-radius: 16px; padding: 18px 20px;
-    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
-  }
-  .diag-hdr {
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
-    padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
-  }
-  .diag-badge {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
-    background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; margin-bottom: 6px;
-  }
-  .diag-summary { font-size: 15px; font-weight: 800; color: var(--text); line-height: 1.35; }
-  .diag-kpis {
-    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
-  }
-  .diag-kpi {
-    font-family: var(--mono); font-size: 11px; font-weight: 700;
-    padding: 4px 9px; border-radius: 7px;
-    background: #F8FAFC; border: 1px solid var(--border); color: var(--text-2);
-  }
-  .diag-kpi.hot { background: #FEF2F2; border-color: #FECACA; color: #B91C1C; }
-  .diag-sec {
-    background: #F8FAFC; border: 1px solid var(--border); border-radius: 10px;
-    padding: 10px 12px; margin-bottom: 10px;
-  }
-  .diag-sec-title {
-    font-size: 12px; font-weight: 800; color: var(--text); margin-bottom: 6px;
-    display: flex; align-items: center; gap: 6px;
-  }
-  .diag-list { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); line-height: 1.55; }
-  .diag-list li { margin-bottom: 4px; }
-  .diag-actions {
-    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
-    padding-top: 12px; border-top: 1px solid var(--border);
-  }
-  .diag-raw {
-    margin-top: 8px; font-size: 11px; color: var(--muted);
-    font-family: var(--mono); line-height: 1.45; word-break: break-all;
-  }
+  .pct-row {display:flex;align-items:center;justify-content:space-between;background:#f1f6fa;border-radius:7px;padding:7px 10px;color:#30495f}
+  .pct-row:first-child b{color:#078a70}
+  .pct-row:last-child:not(:first-child) b{color:#ce5318}
+  #pctSelection{font-size:12px;color:#526979;line-height:1.6;max-height:165px;overflow:auto}
+  #pctChoose{border:0;border-radius:15px;padding:20px;box-shadow:0 18px 90px #102f5145}
+  #pctChoose::backdrop{background:#132e4940}
+  #pctChoose section{display:grid;gap:8px;margin:14px 0}
+  #pctPins,#pctHover{pointer-events:none;position:absolute;display:none}
+  #pctPins{inset:0;overflow:hidden;z-index:3}
+  .solid-view #pctPins{display:block}
+  #pctPins span{position:absolute;transform:translate(-50%,-105%);width:27px;height:27px;text-align:center;border-radius:50% 50% 50% 6px;line-height:23px;font-size:12px;font-weight:700;color:white;background:#265ca1;border:2px solid #fff;box-shadow:0 2px 8px #0c33564d}
+  #pctPins span:last-child{background:#e85b16}
+  #pctPins span:first-child{background:#008966}
+  #pctHover{z-index:5;transform:translate(-50%,-50%);width:23px;height:23px;border:2px solid #fff;border-radius:50%;background:#13b89577;box-shadow:0 0 0 2px #007e79}
+  #pctHover span{position:absolute;left:23px;top:-13px;background:#123846ed;color:white;font:600 12px/1.8 var(--mono);border-radius:7px;padding:5px 10px;white-space:nowrap}
+  #pctOptions{display:inline-flex;align-items:center;gap:6px}
+  #pctOptions[hidden]{display:none}
+  .solid-view #rvizStatsHint{top:auto;left:12px;right:auto;bottom:10px;font-size:12px;color:#426178}
+  .rviz-bar.show{flex-wrap:wrap}
+  #pctPlaces{max-height:138px;overflow:auto}
+
 </style>
 </head>
 <body>
@@ -1096,6 +973,7 @@
         <canvas id="mapCanvas"></canvas>
         <canvas id="rvizCanvas"></canvas>
         <span class="rviz-hint" id="rvizStatsHint"></span>
+        <div id="pctPins"></div><div id="pctHover"><span></span></div>
         <span id="planNote"></span>
 
         <!-- 左上悬浮楼层栏 + 工具栏 -->
@@ -1114,21 +992,13 @@
               <input type="checkbox" id="planObjects" onchange="drawMap()">中低回波
             </label>
             <span class="dh-divider"></span>
-            <button id="toolFloorPath" class="tool-btn active" onclick="setTool('floor_path')" title="在当前楼层依次点击平层路径点，靠近楼梯口自动磁吸（按住 Shift 解除）">
+            <button id="toolFloorPath" class="tool-btn active" onclick="setTool('waypoint')" title="按点击顺序规划">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-              选平层路径
+              依次选点
             </button>
-            <button id="toolGoal" class="tool-btn" onclick="setTool('goal')" title="单点模式：点击目标点自动规划平层 2D A* + 楼梯间 3D A*">
+            <button id="toolGoal" class="tool-btn" onclick="setTool('goal')" title="从起点到目标自动规划">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
               单点目标
-            </button>
-            <button id="toolPortal" class="tool-btn" onclick="setTool('portal')" title="在当前平层点击标定楼梯口点 (stair1 / stair2)，标齐后自动静默生成 3D 楼梯路径">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/></svg>
-              标楼梯口
-            </button>
-            <button id="toolBox" class="tool-btn" onclick="setTool('box')" title="按住左键拖拽框定楼梯间范围，松手自动保存并静默计算 3D 路径">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="4 3"/></svg>
-              框定楼梯间
             </button>
             <button id="toolPose" class="tool-btn" onclick="setTool('pose')" title="离线/仿真设起点；实机下发 3D /initialpose 重定位初值">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
@@ -1147,7 +1017,7 @@
           <div class="float-bar rviz-bar" id="toolBar3D">
             <select id="view3DScope" aria-label="三维楼层与楼梯" onchange="refreshModel(true)"></select>
             <select id="view3DStyle" aria-label="三维显示方式" onchange="refreshModel(true)">
-              <option value="model">建筑模型</option><option value="solid">实体体素</option><option value="points">点云对照</option>
+              <option value="pct">PCT 通行地面</option><option value="model">建筑模型</option><option value="solid">实体体素</option><option value="points">点云对照</option>
             </select>
             <label><input type="checkbox" id="cutRoof" checked onchange="refreshModel(false)">去顶</label>
             <label title="隐藏孤立体素簇，楼梯剖切时隐藏遮挡梯段的墙面。复核障碍物请关闭过滤并查看点云。"><input type="checkbox" id="prune3D" checked onchange="refreshModel(true)">去杂点</label>
@@ -1155,7 +1025,17 @@
               <input type="range" id="cutHeight" min="0.4" max="2.4" step="0.1" value="1.2"
                 aria-label="楼层显示高度" oninput="queueModelCut()"><output id="cutLabel">1.2 m</output>
             </label>
-            <label><input type="checkbox" id="box3D" onchange="rvizEngine.render()">楼梯框</label>
+            <label hidden style="display:none"><input type="checkbox" id="box3D"></label>
+            <div id="pctOptions">
+              <button class="tool-btn" onclick="focusSelection()">聚焦选点</button>
+              <select id="pctTool" aria-label="地面选点方式" onchange="setTool(this.value)">
+                <option value="waypoint">依次选点</option><option value="goal">单点目标</option><option value="pose">设置起点</option>
+              </select>
+              <label title="下拉剖开上方遮挡，保留真实高度"><span>剖切</span><input id="pctCeiling" aria-label="隐藏上方地面" type="range" min="0" max="100" value="100" oninput="queueModelCut()"><output id="pctLevel">全高</output></label>
+              <label><input id="pctWalls" type="checkbox" checked onchange="refreshModel(false)">淡墙</label>
+              <label id="pctRawLabel" title="对比拟合地面和原始栅格。选点与净空检查始终使用原始数据。" hidden><input id="pctRaw" type="checkbox" onchange="refreshModel(false)">原始格高</label>
+              <label title="额外显示未与建图轨迹关联的候选表面，可能包含天花板"><input id="pctAll" type="checkbox" onchange="refreshModel(true)">未核实面</label>
+            </div>
             <span class="dh-divider"></span>
             <button class="tool-btn" onclick="set3DPreset('iso')">斜视</button>
             <button class="tool-btn" onclick="set3DPreset('top')">俯视</button>
@@ -1180,8 +1060,6 @@
           <div class="leg-item"><span id="wallSwatch" class="leg-dot" style="background:#243F55;"></span><span id="wallKey">墙线估计</span></div>
           <div class="leg-item" id="objectKey" style="display:none"><span class="leg-dot" style="background:#D88B37;"></span>中低回波</div>
           <div class="leg-item"><span class="leg-dot" style="background:#DC2626;"></span>实时避障体素</div>
-          <div class="leg-item"><span class="leg-box"></span>楼梯间范围</div>
-          <div class="leg-item"><span class="leg-dot" style="background:#7C3AED;"></span>stair 楼梯口</div>
           <div class="leg-item"><span class="leg-line" style="background:#EA580C;"></span>Mode 3 路径</div>
           <div class="leg-item"><span class="leg-dot" style="background:#10B981;"></span>机器狗位置</div>
         </div>
@@ -1192,11 +1070,11 @@
         <!-- 左下：路径高程剖面图 (S -> Z) -->
         <div class="card sub-card">
           <div class="sub-hdr">
-            <div class="sub-title">路径高程剖面 <span>(S → Z)</span></div>
+            <div class="sub-title" title="地图坐标系中的参考高度。底盘接收平面速度和转向，不会按紫线调身高。">路径参考高程 <span>地图 Z · 米</span></div>
             <div class="sub-stats" id="profileStats">总长: <b>--</b> | 高差: <b>--</b> | 最大坡度: <b>--</b></div>
           </div>
           <div class="canvas-box">
-            <canvas id="profileCanvas"></canvas>
+            <canvas id="profileCanvas" title="两条线都是地图坐标系中的规划参考。底盘接收平面速度和转向指令，紫线不控制升降。"></canvas>
           </div>
         </div>
 
@@ -1272,29 +1150,37 @@
       <!-- Card 2: 路径点选择 (WAYPOINT SELECTION) -->
       <section class="card side-card">
         <div class="sc-hdr">
-          <div class="sc-title">路径点选择 <span>(WAYPOINT SELECTION)</span></div>
+          <div class="sc-title">PCT 路线 <span>XYZ · m</span></div>
           <span id="anchorStartBadge" style="display:none;font-size:10px;font-weight:700;color:#047857;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:999px;padding:1px 7px;white-space:nowrap;">起点=机器狗</span>
         </div>
 
-        <div id="floorPathGroups" class="fp-group-list"></div>
+        <div id="pctSelection" class="fp-group-list"></div>
+        <label id="pctBaselineLabel" hidden style="font-size:12px;color:#485e76"
+               title="固定起终点和 12 cm 栅格，比较原始地形代价与带转向代价的单次搜索。两者都关闭路线拟合循环。">
+          <input type="checkbox" id="pctBaseline" onchange="comparePctSearch()"> 对照原始 A* 代价
+        </label>
 
         <div class="action-strip">
-          <button class="btn btn-xs" onclick="undoLastFloorPoint()">↩ 撤回</button>
+          <button class="btn btn-xs" onclick="undoPoint()">↩ 撤回</button>
           <button class="btn btn-xs" onclick="clearRoute()">🗑 全部清空</button>
         </div>
 
-        <button class="btn btn-primary-outline" onclick="connectFloorPaths()">
-          🔗 一键联通多层路径 (自动生成 3D A*)
+        <button class="btn btn-primary-outline" onclick="planSelection()">
+          重新规划
         </button>
 
         <div id="validationBanner" class="val-banner">
           <span class="val-icon">i</span>
           <div>
             <div><b>尚未生成完整 Mode 3 路径</b></div>
-            <div class="val-sub">在各楼层点击选点后点“一键联通”即可自动规划</div>
+            <div class="val-sub">在实色地面选择起点和目标，路线自动生成</div>
           </div>
         </div>
 
+        <details class="acc" hidden id="trackCheck" ontoggle="if(this.open) showTrackCheck()">
+          <summary>检查录制轨迹上的断口</summary>
+          <div id="trackCheckBody"></div>
+        </details>
         <details class="acc">
           <summary id="wpTableSummary">航点微调列表 (0 点)</summary>
           <div class="wp-table-wrap">
@@ -1308,7 +1194,7 @@
         <details class="acc">
           <summary>导出/载入 YAML 路线</summary>
           <div class="row">
-            <input id="routeFilename" type="text" value="route_1f_3f.yaml" style="flex:1;" />
+            <input id="routeFilename" type="text" value="pct_route.yaml" style="flex:1;" />
             <button class="btn btn-xs btn-solid-primary" onclick="saveRouteYaml(false)">保存 YAML</button>
             <button class="btn btn-xs" onclick="saveRouteYaml(true)" title="同时生成反向返程 YAML">⇄ 双保存</button>
           </div>
@@ -1333,82 +1219,12 @@
         </details>
       </section>
 
-      <!-- Card 3: 楼层与楼梯间信息 (FLOOR & STAIRWELL) -->
       <section class="card side-card">
-        <div class="sc-hdr">
-          <div class="sc-title">楼层与楼梯间信息 <span>(FLOOR &amp; STAIRWELL)</span></div>
-        </div>
-        <div class="seg-switch" style="margin-bottom:8px;">
-          <button id="tabFloorInfo" class="seg-btn active-white" onclick="setInfoTab('floor')">楼层信息</button>
-          <button id="tabStairInfo" class="seg-btn" onclick="setInfoTab('stair')">楼梯间信息</button>
-        </div>
-
-        <!-- Tab A: 楼层信息 -->
-        <div id="panelFloorInfo">
-          <div id="floorInfoList" class="floor-info-list"></div>
-          <div id="heightHint" style="font-size:11px;color:var(--muted);line-height:1.6"></div>
-          <div id="heightWarning" hidden style="font-size:11px;color:#9a410b;line-height:1.6;background:#fff4e8;padding:4px 7px;border-radius:5px"></div>
-          <div id="floorEditWrap" style="display:none;margin-bottom:7px;">
-            <div style="font-size:11px;color:var(--muted)">填写各层地面的世界 Z。编辑会影响规划，调整显示高度无需修改这里。</div>
-            <div id="floorEditList"></div>
-            <div class="row" style="justify-content:flex-end;">
-              <button class="btn btn-xs" onclick="toggleFloorEdit(false)">取消</button>
-              <button class="btn btn-xs btn-solid-primary" onclick="applyFloorEdits()">应用楼层切分</button>
-            </div>
-          </div>
-          <div class="row" style="justify-content:space-between;margin-top:4px;">
-            <div style="display:flex;gap:5px;">
-              <button class="btn btn-xs" onclick="addFloorRow()">+ 增加楼层</button>
-              <button class="btn btn-xs" onclick="toggleFloorEdit()">✎ 编辑高程</button>
-            </div>
-            <button class="btn btn-xs" onclick="autoRedetectFloors()">↻ 自动重测</button>
-          </div>
-
-          <!-- 联动楼梯间摘要卡片 -->
-          <div id="zoneQuickSummary" class="zone-summary-box" style="display:none;"></div>
-        </div>
-
-        <!-- Tab B: 楼梯间信息 -->
-        <div id="panelStairInfo" style="display:none;">
-          <div id="noZoneNotice" style="display:none;font-size:11.5px;color:var(--muted);padding:8px 0;">
-            当前地图仅识别 1 层平层，无需配置跨层楼梯间。
-          </div>
-          <div id="zoneEditorBody">
-            <div class="row" style="margin-top:0;margin-bottom:7px;">
-              <select id="zoneSelect" class="ctrl" style="flex:1;" onchange="onZoneChanged()"></select>
-            </div>
-            <div class="row" style="margin-top:0;margin-bottom:8px;">
-              <button id="btnAutoCalOne" class="btn btn-xs btn-auto-cal" style="flex:1.25;" onclick="autoCalibrateStairwell(false)" title="自动定位楼梯井、框定范围并标定最优门内楼梯口">✦ 自动框定并标定</button>
-              <button id="btnAutoCalAll" class="btn btn-xs" style="flex:0.85;" onclick="autoCalibrateStairwell(true)" title="对当前地图所有跨层楼梯间执行自动框定与标定">全部自动标定</button>
-            </div>
-            <div class="portal-row">
-              <span><b id="portalLowerLabel">1F 楼梯口 (stair1)</b>: <code id="portalLowerCoord">未标定</code></span>
-              <button class="btn btn-xs" onclick="startMarkPortal('lower')">去标定</button>
-            </div>
-            <div class="portal-row">
-              <span><b id="portalUpperLabel">2F 楼梯口 (stair2)</b>: <code id="portalUpperCoord">未标定</code></span>
-              <button class="btn btn-xs" onclick="startMarkPortal('upper')">去标定</button>
-            </div>
-
-            <div class="grid-2">
-              <div class="field"><label>X 最小 (m)</label><input id="zXmin" type="number" step="0.1" /></div>
-              <div class="field"><label>X 最大 (m)</label><input id="zXmax" type="number" step="0.1" /></div>
-              <div class="field"><label>Y 最小 (m)</label><input id="zYmin" type="number" step="0.1" /></div>
-              <div class="field"><label>Y 最大 (m)</label><input id="zYmax" type="number" step="0.1" /></div>
-              <div class="field"><label>Z 最小 (m)</label><input id="zZmin" type="number" step="0.1" /></div>
-              <div class="field"><label>Z 最大 (m)</label><input id="zZmax" type="number" step="0.1" /></div>
-            </div>
-
-            <div class="row">
-              <button class="btn btn-xs" style="flex:1;" onclick="setTool('box')">在图上拖框</button>
-              <button class="btn btn-xs btn-solid-primary" style="flex:1;" onclick="saveCurrentZone()">保存范围框 (自动算 3D)</button>
-            </div>
-
-            <div id="stairAutoStatusBar" class="zone-status-badge" style="margin-top:8px;">
-              <span class="zdot"></span><span id="stairAutoStatusText">3D A* 等待标定楼梯口</span>
-            </div>
-          </div>
-        </div>
+        <div class="sc-hdr"><div class="sc-title">常用地址 <span>PLACES</span></div></div>
+        <div class="row"><input id="pctName" type="text" maxlength="28" placeholder="例如 308 室" style="flex:1">
+          <button class="btn btn-xs" onclick="rememberPlace()">标记末点</button></div>
+        <div id="pctPlaces"></div><div id="heightHint" style="font-size:11px;color:var(--muted)"></div><div id="heightWarning" hidden></div>
+        <div style="color:var(--muted);font-size:11px;margin-top:7px">按地图保存在本机浏览器。点击地址只规划路线。</div>
       </section>
     </aside>
   </div>
@@ -1418,65 +1234,22 @@
 <div id="settingsModal" class="modal-backdrop" onclick="if(event.target===this)openSettings(false)">
   <div class="modal-box">
     <div class="modal-hdr">
-      <span>导航与 M20 碰撞膨胀参数设置</span>
+      <span>仿真速度</span>
       <button class="btn btn-xs" onclick="openSettings(false)">✕</button>
     </div>
-    <div style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;" id="inflationRationale"></div>
     <div class="grid-2">
-      <div class="field"><label>质心参考高 ref_height (m)</label><input id="zRefH" type="number" step="0.05" value="0.50" /></div>
-      <div class="field"><label>3D 体素分辨率 (m)</label><input id="zVox" type="number" step="0.01" value="0.15" /></div>
-      <div class="field"><label>硬膨胀 r_hard (m)</label><input id="zHard" type="number" step="0.02" value="0.30" /></div>
-      <div class="field"><label>软膨胀 r_soft (m)</label><input id="zSoft" type="number" step="0.02" value="0.58" /></div>
       <div class="field"><label>仿真平层速度 (m/s)</label><input id="simSpeedFlat" type="number" step="0.05" value="0.55" /></div>
       <div class="field"><label>仿真直梯上行目标 (m/s)</label><input id="simSpeedStair" type="number" min="0.12" max="0.40" step="0.01" value="0.40" /></div>
     </div>
-    <div class="row" style="margin-top:10px;">
-      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:var(--text-2);">
-        <input id="chkDoorwayFallback" type="checkbox" />
-        仅离线预览可忽略低障碍（真机始终检查）
-      </label>
-    </div>
     <div class="row" style="justify-content:flex-end;margin-top:12px;">
       <button class="btn" onclick="openSettings(false)">关闭</button>
-      <button class="btn btn-solid-primary" onclick="applySettings()">保存并静默重算</button>
     </div>
-  </div>
-</div>
-
-<!-- 楼梯间标定失败智能诊断弹窗 -->
-<div id="stairDiagModal" class="modal-backdrop" onclick="if(event.target===this)closeStairDiagModal()">
-  <div class="diag-modal-box">
-    <div class="diag-hdr">
-      <div>
-        <div class="diag-badge">⚠ 楼梯间 3D 寻路诊断 · <span id="diagZoneName">楼梯间</span></div>
-        <div id="diagSummary" class="diag-summary">3D 体素 A* 未能连通上下两层楼梯口</div>
-      </div>
-      <button class="btn btn-xs" onclick="closeStairDiagModal()">✕</button>
-    </div>
-
-    <div id="diagKpis" class="diag-kpis"></div>
-
-    <div class="diag-sec">
-      <div class="diag-sec-title" style="color:#B91C1C;">● 检查出的报错原因</div>
-      <ul id="diagCauses" class="diag-list"></ul>
-    </div>
-
-    <div class="diag-sec" style="background:#EFF6FF;border-color:#BFDBFE;">
-      <div class="diag-sec-title" style="color:#1D4ED8;">▸ 推荐解决方法</div>
-      <ul id="diagSuggestions" class="diag-list"></ul>
-    </div>
-
-    <div id="diagActions" class="diag-actions"></div>
-
-    <details style="margin-top:8px;">
-      <summary style="font-size:11px;color:var(--muted);cursor:pointer;">查看底层 3D A* 原始日志</summary>
-      <div id="diagRawDetail" class="diag-raw"></div>
-    </details>
   </div>
 </div>
 
 <div id="toast" class="toast"></div>
-
+<dialog id="pctChoose"><b>此处有多个可通行地面</b><section></section>
+  <button class="btn btn-xs" onclick="this.closest('dialog').close()">取消</button></dialog>
 <!-- 使用内置 WebGL 引擎，离线不加载外部资源。 -->
 
 <script>
@@ -1497,14 +1270,9 @@ const state = {
   layers: [],
   inflationDesign: null,
   activeLayerId: null,
-  activeZoneId: null,
-  markingPortalSide: "lower",
   slice: { ground_xy: [], obs_xy: [], bounds: { x_min: -5, x_max: 5, y_min: -5, y_max: 5 } },
   cloud3d: null,           // { xyz: Float32Array, count, bounds }
-  tool: "floor_path",      // "floor_path" | "goal" | "portal" | "box" | "pose"
-  floorPaths: {},          // { floor_id: [[x, y, z, portalTag?], ...] }
-  floorPathOrder: [],
-  floorPathsDirty: false,  // 选点后尚未重新「一键联通」标记
+  tool: "waypoint", mapId:"", meshData:null, pctPoints:[], planSeq:0, routeDirty:false, pickPending:false,
   execInFlight: false,     // 防止「开始执行」重复并发点击
   pollInFlight: false,     // 防止 /api/live 在弱网下并发堆积
   lastRealPollMs: 0,
@@ -1518,10 +1286,6 @@ const state = {
   sim: {},                 // 仿真闭环遥测
   realTrail: [],           // 实机历史轨迹
   estopActive: false,
-  autoPlanningZones: {},   // { zone_id: true } 静默重算中标记
-  diagBottleneck: null,    // [x, y, z] 诊断定位出的卡点坐标
-  diagZoneId: null,
-  diagData: null,
   poseDragging: false,
   poseStartWorld: null,
   poseDragWorld: null,
@@ -1530,14 +1294,9 @@ const state = {
   view: { cx: 0, cy: 0, scale: 46 },
   panning: false,
   panStart: null,
-  boxDrawing: false,
-  boxStartWorld: null,
-  boxPreviewWorld: null,
-  shiftDown: false,
   hoverScreen: null,
   hoverWorld: null,
   hoverProbe: null,
-  snapTarget: null,        // { label, x, y, z, zoneId, side }
   hoverProfileWpIdx: -1,
 };
 
@@ -1566,7 +1325,7 @@ async function apiPost(url, body) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
+    body: JSON.stringify({...body, ...(["/api/publish_path","/api/sim/start","/api/validate_route","/api/save_route"].includes(url)?{map_id:state.mapId}:{})}),
   });
   return await res.json();
 }
@@ -1586,51 +1345,16 @@ function floorTag(fl) {
 function floorById(fid) {
   return state.floors.find(f => f.id === fid) || null;
 }
-function portalNameForFloor(fid) {
-  const fl = floorById(fid);
-  if (fl) {
-    const tag = floorTag(fl);
-    const num = tag.replace(/F$/i, "");
-    return `stair${num}`;
-  }
-  return `stair${String(fid || "1").replace("floor_", "")}`;
-}
 function getActiveLayer() {
   return state.layers.find(l => l.id === state.activeLayerId) || state.layers[0] || {
     id: "floor_1", floor_index: 1, name: "1F", z_min: -0.8, z_max: 1.2, z_floor: -0.45, kind: "floor"
   };
-}
-function getActiveZone() {
-  return state.stairwellZones.find(z => z.id === state.activeZoneId) || state.stairwellZones[0] || null;
 }
 function zonesForCurrentFloor() {
   const lyr = getActiveLayer();
   if (lyr.kind !== "floor") return state.stairwellZones;
   return state.stairwellZones.filter(z => z.from_floor === lyr.id || z.to_floor === lyr.id);
 }
-function portalsForCurrentFloor() {
-  const lyr = getActiveLayer();
-  if (lyr.kind !== "floor") return [];
-  const out = [];
-  state.stairwellZones.forEach(z => {
-    if (z.from_floor === lyr.id && z.entry_lower) {
-      out.push({
-        label: portalNameForFloor(z.from_floor),
-        x: z.entry_lower[0], y: z.entry_lower[1], z: z.entry_lower[2],
-        zoneId: z.id, side: "lower"
-      });
-    }
-    if (z.to_floor === lyr.id && z.entry_upper) {
-      out.push({
-        label: portalNameForFloor(z.to_floor),
-        x: z.entry_upper[0], y: z.entry_upper[1], z: z.entry_upper[2],
-        zoneId: z.id, side: "upper"
-      });
-    }
-  });
-  return out;
-}
-
 function getActiveTelemetry() {
   if (state.runMode === "sim") {
     return state.sim || {};
@@ -1710,14 +1434,12 @@ function resetView() {
 // ==============================================================================
 function setTool(tool) {
   state.tool = tool;
-  document.getElementById("toolFloorPath").className = "tool-btn" + (tool === "floor_path" ? " active" : "");
+  document.getElementById("toolFloorPath").className = "tool-btn" + (tool === "waypoint" ? " active" : "");
   document.getElementById("toolGoal").className = "tool-btn" + (tool === "goal" ? " active-amber" : "");
-  document.getElementById("toolPortal").className = "tool-btn" + (tool === "portal" ? " active-purple" : "");
-  document.getElementById("toolBox").className = "tool-btn" + (tool === "box" ? " active-purple" : "");
+  document.getElementById("pctTool").value=tool;
   document.getElementById("toolPose").className = "tool-btn" + (tool === "pose" ? " active" : "");
   document.getElementById("yawInlineWrap").classList.toggle("show", tool === "pose");
-  mapCanvas.style.cursor = tool === "box" ? "cell" : "crosshair";
-  state.snapTarget = null;
+  mapCanvas.style.cursor="crosshair";
   drawMap();
 }
 
@@ -1733,47 +1455,10 @@ function setRunMode(mode) {
   if (state.viewMode === "3d") rvizEngine.render();
 }
 
-function setInfoTab(tab) {
-  state.infoTab = tab;
-  document.getElementById("tabFloorInfo").className = "seg-btn" + (tab === "floor" ? " active-white" : "");
-  document.getElementById("tabStairInfo").className = "seg-btn" + (tab === "stair" ? " active-white" : "");
-  document.getElementById("panelFloorInfo").style.display = tab === "floor" ? "block" : "none";
-  document.getElementById("panelStairInfo").style.display = tab === "stair" ? "block" : "none";
-}
-
 function openSettings(show) {
   document.getElementById("settingsModal").classList.toggle("show", !!show);
 }
 
-async function applySettings() {
-  state.refHeight = parseFloat(document.getElementById("zRefH").value) || 0.50;
-  openSettings(false);
-  if (getActiveZone()) {
-    await saveCurrentZone(true);
-  }
-  if (state.waypoints.length) {
-    state.comWaypoints = state.waypoints.map(p => [p[0], p[1], Number((p[2] + state.refHeight).toFixed(4))]);
-    renderWaypointTable();
-    drawProfile();
-  }
-  showToast("参数已更新");
-}
-
-function startMarkPortal(side) {
-  const z = getActiveZone();
-  if (!z) return;
-  state.markingPortalSide = side;
-  const targetFloorId = side === "lower" ? z.from_floor : z.to_floor;
-  if (state.viewMode === "3d") switchToFloor(targetFloorId);
-  else if (targetFloorId && state.activeLayerId !== targetFloorId) switchToFloor(targetFloorId);
-  setTool("portal");
-  const fl = floorById(targetFloorId);
-  showToast(`已切换至 ${floorTag(fl)} 切片，请在图上点击标定 ${portalNameForFloor(targetFloorId)}`);
-}
-
-// ==============================================================================
-// 5. 楼层栏、卡片与静默全自动 3D 楼梯路径生成
-// ==============================================================================
 function renderFloorUI() {
   const bar = document.getElementById("floorBar");
   bar.innerHTML = "";
@@ -1791,7 +1476,7 @@ function renderFloorUI() {
 
   const btn3d = document.createElement("button");
   btn3d.className = "floor-btn rviz-btn" + (state.viewMode === "3d" ? " active" : "");
-  btn3d.textContent = "3D 分层预览";
+  btn3d.textContent = "3D 选点";
   btn3d.onclick = () => switchTo3DView();
   bar.appendChild(btn3d);
 
@@ -1805,494 +1490,179 @@ function renderFloorUI() {
     bar.appendChild(dh);
   }
 
-  // 右侧卡片 3: 楼层信息列表
-  const list = document.getElementById("floorInfoList");
-  if (!state.floors.length) {
-    list.innerHTML = '<div style="font-size:11.5px;color:var(--muted);">未检测到楼层（请加载先验 .pcd 地图）</div>';
-  } else {
-    const dhByTo = {};
-    state.storyHeights.forEach(s => { dhByTo[s.to_floor] = s.delta_h_m; });
-    list.innerHTML = state.floors.map(f => {
-      const tag = floorTag(f);
-      const zStr = `${f.z_floor >= 0 ? "+" : ""}${f.z_floor.toFixed(2)}m`;
-      const walkStr = f.walk_m2 ? ` (可通行 ${Number(f.walk_m2).toFixed(1)} m²)` : "";
-      const dhHtml = dhByTo[f.id] != null ? `<span class="fl-dh">ΔH: ${dhByTo[f.id].toFixed(2)}m</span>` : "";
-      return `<div class="floor-info-row">
-        <span class="fl-main"><b>${tag} 地面 Z</b> <span class="mono">${zStr}</span><span style="color:var(--muted);font-size:10.8px;">${walkStr}</span></span>
-        ${dhHtml}
-      </div>`;
-    }).join("");
-  }
-
-  // 编辑态行
-  const editList = document.getElementById("floorEditList");
-  editList.innerHTML = "";
-  state.floors.forEach((f, idx) => {
-    const row = document.createElement("div");
-    row.className = "floor-edit-row";
-    row.innerHTML = `
-      <input type="text" value="${floorTag(f)}" data-flabel="${idx}" style="text-align:center;font-weight:700;" />
-      <input type="number" step="0.05" value="${f.z_floor.toFixed(2)}" data-fidx="${idx}" />
-      <button class="btn btn-xs" onclick="removeFloorRow(${idx})" ${state.floors.length <= 1 ? "disabled" : ""}>×</button>
-    `;
-    editList.appendChild(row);
-  });
-
-  renderFloorPathGroups();
+  renderSelection();
+  renderAddresses();
 }
-
-function toggleFloorEdit(force) {
-  state.floorEditOpen = typeof force === "boolean" ? force : !state.floorEditOpen;
-  document.getElementById("floorEditWrap").style.display = state.floorEditOpen ? "block" : "none";
+// The plan contains ground XYZ only. Preview labels are never sent to PCT.
+function robotAnchor() {
+  if (state.runMode !== "real" || !state.online || !state.live?.odom_alive || isLivePoseDiverged()) return null;
+  const p = state.live.robot_pose;
+  return p ? [p.x, p.y, p.z - state.bodyHeight] : null;
 }
-function addFloorRow() {
-  const lastZ = state.floors.length ? state.floors[state.floors.length - 1].z_floor : -0.45;
-  const idx = state.floors.length + 1;
-  state.floors.push({ id: `floor_${idx}`, floor_index: idx, label: `${idx}F`, z_floor: Number((lastZ + 4.0).toFixed(2)) });
-  state.floorEditOpen = true;
-  document.getElementById("floorEditWrap").style.display = "block";
-  renderFloorUI();
-}
-function removeFloorRow(idx) {
-  if (state.floors.length <= 1) return;
-  state.floors.splice(idx, 1);
-  renderFloorUI();
-}
-async function applyFloorEdits() {
-  const zInputs = document.querySelectorAll("#floorEditList input[data-fidx]");
-  const lInputs = document.querySelectorAll("#floorEditList input[data-flabel]");
-  const payload = Array.from(zInputs).map((inp, i) => ({
-    z_floor: parseFloat(inp.value),
-    label: lInputs[i] ? lInputs[i].value.trim() : "",
-  }));
-  const res = await apiPost("/api/update_floors", { floors: payload });
-  if (!res.ok) return showToast(res.error || "更新楼层失败", true);
-  state.floors = res.floors;
-  state.storyHeights = res.story_heights;
-  state.stairwellZones = res.stairwell_zones;
-  state.layers = res.layers;
-  state.floorEditOpen = false;
-  document.getElementById("floorEditWrap").style.display = "none";
-  if (!state.layers.find(l => l.id === state.activeLayerId)) {
-    state.activeLayerId = state.floors[0] ? state.floors[0].id : "all";
-  }
-  renderFloorUI();
-  renderZoneUI();
-  await loadMapSlice();
-  showToast(`已更新为 ${state.floors.length} 层并重算层高`);
-  silentAutoPlanAllReadyZones();
-}
-async function autoRedetectFloors() {
-  const res = await apiPost("/api/update_floors", { auto_detect: true });
-  if (!res.ok) return showToast(res.error || "自动重测失败", true);
-  state.floors = res.floors;
-  state.storyHeights = res.story_heights;
-  state.stairwellZones = res.stairwell_zones;
-  state.layers = res.layers;
-  state.activeLayerId = state.floors[0] ? state.floors[0].id : "all";
-  state.activeZoneId = state.stairwellZones[0] ? state.stairwellZones[0].id : null;
-  renderFloorUI();
-  renderZoneUI();
-  await loadMapSlice();
-  showToast(`自动识别 ${state.floors.length} 层平层与 ${state.stairwellZones.length} 个楼梯间`);
-  silentAutoPlanAllReadyZones();
-}
-
-function renderZoneUI() {
-  const sel = document.getElementById("zoneSelect");
-  const noNotice = document.getElementById("noZoneNotice");
-  const body = document.getElementById("zoneEditorBody");
-  const quickBox = document.getElementById("zoneQuickSummary");
-  sel.innerHTML = "";
-
-  if (!state.stairwellZones.length) {
-    noNotice.style.display = "block";
-    body.style.display = "none";
-    quickBox.style.display = "none";
+function fmtXYZ(p) { return p.map(v => v.toFixed(2)).join(" / "); }
+function renderSelection() {
+  const group = document.getElementById("pctSelection");
+  group.replaceChildren();
+  const start = robotAnchor() || state.virtualStart;
+  const pts = start ? [start, ...state.pctPoints] : state.pctPoints;
+  if (!pts.length) {
+    group.textContent = "点选实色地面。首点为起点，后续点按顺序经过。";
     return;
   }
-  noNotice.style.display = "none";
-  body.style.display = "block";
-  quickBox.style.display = "block";
-
-  state.stairwellZones.forEach(z => {
-    const opt = document.createElement("option");
-    opt.value = z.id;
-    opt.textContent = z.name || z.id;
-    sel.appendChild(opt);
+  pts.forEach((p,i) => {
+    const line = document.createElement("div");
+    line.className = "pct-row";
+    const title = document.createElement("b");
+    title.textContent = i === 0 ? "起点" : i===pts.length-1 ? "目标" : "途经 "+i;
+    const value = document.createElement("code");
+    value.textContent = fmtXYZ(p);
+    line.append(title,value);
+    group.append(line);
   });
-  if (!state.stairwellZones.find(z => z.id === state.activeZoneId)) {
-    state.activeZoneId = state.stairwellZones[0].id;
-  }
-  sel.value = state.activeZoneId;
-
-  const z = getActiveZone();
-  if (!z) return;
-  const loFl = floorById(z.from_floor);
-  const hiFl = floorById(z.to_floor);
-  const loTag = floorTag(loFl);
-  const hiTag = floorTag(hiFl);
-  const pLoName = portalNameForFloor(z.from_floor);
-  const pHiName = portalNameForFloor(z.to_floor);
-
-  document.getElementById("portalLowerLabel").textContent = `${loTag} 楼梯口 (${pLoName})`;
-  document.getElementById("portalUpperLabel").textContent = `${hiTag} 楼梯口 (${pHiName})`;
-  document.getElementById("portalLowerCoord").textContent = z.entry_lower
-    ? `(${z.entry_lower[0].toFixed(2)}, ${z.entry_lower[1].toFixed(2)}, ${z.entry_lower[2].toFixed(2)})`
-    : "未标定";
-  document.getElementById("portalUpperCoord").textContent = z.entry_upper
-    ? `(${z.entry_upper[0].toFixed(2)}, ${z.entry_upper[1].toFixed(2)}, ${z.entry_upper[2].toFixed(2)})`
-    : "未标定";
-
-  document.getElementById("zXmin").value = z.x_min;
-  document.getElementById("zXmax").value = z.x_max;
-  document.getElementById("zYmin").value = z.y_min;
-  document.getElementById("zYmax").value = z.y_max;
-  document.getElementById("zZmin").value = z.z_min;
-  document.getElementById("zZmax").value = z.z_max;
-  document.getElementById("zRefH").value = z.ref_height_m ?? 0.50;
-  document.getElementById("zVox").value = z.voxel_size_m ?? 0.15;
-  document.getElementById("zHard").value = z.inflate_hard_m ?? 0.30;
-  document.getElementById("zSoft").value = z.inflate_soft_m ?? 0.58;
-
-  if (state.inflationDesign && state.inflationDesign.rationale) {
-    document.getElementById("inflationRationale").textContent = state.inflationDesign.rationale;
-  }
-
-  // 构建 3D A* 自动状态微标
-  const isBusy = !!state.autoPlanningZones[z.id];
-  let statusCls = "unset";
-  let statusTxt = `待标定楼梯口 (${pLoName} / ${pHiName})`;
-  if (isBusy) {
-    statusCls = "busy";
-    statusTxt = "3D A* 后台静默计算中...";
-  } else if (z.auto_path && z.auto_path.length >= 2) {
-    statusCls = "";
-    const m = z.auto_metrics || {};
-    const cMin = m.interior_min_clearance_m ?? m.min_clearance_m;
-    const msStr = m.runtime_ms != null ? `${Math.round(m.runtime_ms)}ms` : "已缓存";
-    const clrStr = cMin != null ? `净空 ${cMin.toFixed(2)}/${(m.mean_clearance_m || 0).toFixed(2)}m` : "";
-    statusTxt = `3D A* 已就绪 (${msStr}${clrStr ? " | " + clrStr : ""})`;
-  } else if (z.entry_lower && z.entry_upper) {
-    statusCls = "unset";
-    statusTxt = "楼梯口已标定，等待自动计算 3D A*";
-  }
-
-  const sb = document.getElementById("stairAutoStatusBar");
-  sb.className = "zone-status-badge " + statusCls;
-  document.getElementById("stairAutoStatusText").textContent = statusTxt;
-
-  // 在楼层 Tab 底部联动展示当前激活楼梯间卡片
-  quickBox.innerHTML = `
-    <div class="zone-sum-title">
-      <span>楼梯间 ${loTag}↔${hiTag} (${pLoName} → ${pHiName})</span>
-      <div style="display:flex;gap:4px;">
-        <button class="btn btn-xs btn-auto-cal" onclick="autoCalibrateStairwell(false)">✦ 自动标定</button>
-        <button class="btn btn-xs" onclick="setInfoTab('stair')">编辑</button>
-      </div>
-    </div>
-    <div class="zone-sum-bounds">X: [${z.x_min}..${z.x_max}]  Y: [${z.y_min}..${z.y_max}]  Z: [${z.z_min}..${z.z_max}]</div>
-    <div class="zone-status-badge ${statusCls}"><span class="zdot"></span>${statusTxt}</div>
-  `;
 }
+function resetSelection() {
+  ++state.planSeq;
+  state.virtualStart=null;
+  state.pctPoints=[];
+  state.lastGoal=null;
+  state.routeDirty=false;
 
-function onZoneChanged() {
-  state.activeZoneId = document.getElementById("zoneSelect").value;
-  renderZoneUI();
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
 }
-
-function collectZoneFromInputs() {
-  const z = getActiveZone();
-  if (!z) return null;
-  return {
-    ...z,
-    x_min: parseFloat(document.getElementById("zXmin").value),
-    x_max: parseFloat(document.getElementById("zXmax").value),
-    y_min: parseFloat(document.getElementById("zYmin").value),
-    y_max: parseFloat(document.getElementById("zYmax").value),
-    z_min: parseFloat(document.getElementById("zZmin").value),
-    z_max: parseFloat(document.getElementById("zZmax").value),
-    ref_height_m: parseFloat(document.getElementById("zRefH").value) || 0.50,
-    voxel_size_m: parseFloat(document.getElementById("zVox").value) || 0.15,
-    inflate_hard_m: parseFloat(document.getElementById("zHard").value) || 0.30,
-    inflate_soft_m: parseFloat(document.getElementById("zSoft").value) || 0.58,
-  };
+function selectionChanged() {
+  ++state.planSeq;
+  state.lastGoal=state.pctPoints.at(-1)||null;
+  state.routeDirty=!!state.pctPoints.length;
+  applyNewWaypoints([], [], null);
+  renderSelection();
+  updateStartGoalText();
 }
-
-async function saveCurrentZone(silent = false) {
-  const payload = collectZoneFromInputs();
-  if (!payload) return;
-  const res = await apiPost("/api/update_stairwell_zone", { zone: payload });
-  if (!res.ok) return showToast(res.error || "保存楼梯间范围失败", true);
-  state.stairwellZones = res.stairwell_zones;
-  renderZoneUI();
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
-  if (!silent) showToast(`已保存 [${payload.name}] 范围框，正在静默更新 3D 楼梯路径...`);
-  // 静默全自动触发 3D A*
-  const updatedZ = state.stairwellZones.find(z => z.id === payload.id);
-  if (updatedZ && updatedZ.entry_lower && updatedZ.entry_upper) {
-    silentPlanStairwell(updatedZ.id);
+function undoPoint() {
+  if (state.pctPoints.length) state.pctPoints.pop();
+  else if(state.virtualStart) state.virtualStart=null;
+  else return showToast("没有可撤回的选点");
+  selectionChanged();
+}
+function getEffectiveStart() {
+  return robotAnchor() || state.virtualStart || state.pctPoints[0] || null;
+}
+function comparePctSearch() {
+  if(state.pickPending || state.pctPoints.length+(robotAnchor()||state.virtualStart?1:0)<2)return;
+  selectionChanged();
+  planSelection();
+}
+async function planSelection() {
+  if (state.pickPending) return false;
+  const start = robotAnchor() || state.virtualStart;
+  if (state.runMode==="real" && (!state.online || !robotAnchor())) {
+    showToast("请等待实机定位稳定", true);
+    return false;
   }
-}
-
-async function silentPlanStairwell(zoneId, popupOnFail = true) {
-  const z = state.stairwellZones.find(item => item.id === zoneId);
-  if (!z || !z.entry_lower || !z.entry_upper || state.autoPlanningZones[zoneId]) return;
-  state.autoPlanningZones[zoneId] = true;
-  renderZoneUI();
+  const points = start ? [start,...state.pctPoints] : state.pctPoints.slice();
+  if (points.length < 2) { showToast("请再选择一个目标点",true); return false; }
+  const seq=++state.planSeq;
+  const msg=document.getElementById("validationBanner");
+  msg.className="val-banner";
+  msg.textContent=state.desktopPlanner?"正在优化路线并复核净空，首次编译或建图可能需要几分钟…":"正在检查地面连通性与机身净空…";
   try {
-    const res = await apiPost("/api/plan_stairwell", { zone_id: zoneId, zone: z, direction: "up" });
-    if (res && res.ok) {
-      state.stairwellZones = res.stairwell_zones;
-      state.diagBottleneck = null;
-      const m = res.metrics || {};
-      showToast(`楼梯间 3D A* 已自动更新 (${Math.round(m.runtime_ms || 0)}ms | 净空 ${m.min_clearance_m ?? "--"}m)`);
-    } else if (res && res.error) {
-      showToast(res.error, true);
-      if (popupOnFail) {
-        openStairDiagModal(res.failed_zone_id || zoneId, res.failed_zone_name || z.name || zoneId, res.error, res.diagnosis);
-      }
+    const res = await apiPost("/api/plan_pct", {points, map_id:state.mapId,
+      baseline:!state.online && document.getElementById("pctBaseline").checked});
+    if(seq!==state.planSeq) return false;
+    if(!res.ok) throw new Error(res.error || "未找到路线");
+    state.routeDirty=false;
+    applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation);
+    showToast("PCT · "+res.validation.stats.total_length_m+" m · "+res.planning_ms+" ms");
+    return true;
+  } catch(err) {
+    if(seq===state.planSeq) {
+      state.routeDirty=true;
+      applyNewWaypoints([],[],null);
+      msg.className="val-banner fail"; msg.textContent=err.message;
     }
-  } catch (_) {}
-  delete state.autoPlanningZones[zoneId];
-  renderZoneUI();
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
-}
-
-async function autoCalibrateStairwell(calibrateAll = false) {
-  const z = getActiveZone();
-  if (!calibrateAll && !z) return showToast("当前地图无跨层楼梯间可标定", true);
-  const targetId = z ? z.id : "";
-  const label = calibrateAll ? "全部楼梯间" : (z.name || z.id);
-  showToast(`正在自动定位并标定 [${label}]，请稍候 (约 1~2 秒)...`);
-  const btnOne = document.getElementById("btnAutoCalOne");
-  const btnAll = document.getElementById("btnAutoCalAll");
-  if (btnOne) btnOne.disabled = true;
-  if (btnAll) btnAll.disabled = true;
-  try {
-    const res = await apiPost("/api/auto_calibrate_stairwell", { all: !!calibrateAll, zone_id: targetId });
-    if (res && res.stairwell_zones) {
-      state.stairwellZones = res.stairwell_zones;
-    }
-    if (res && res.ok) {
-      state.diagBottleneck = null;
-      closeStairDiagModal();
-      renderZoneUI();
-      drawMap();
-      if (state.viewMode === "3d") rvizEngine.render();
-      if (calibrateAll) {
-        showToast(`自动框定与标定完成：${res.calibrated_count}/${res.total_count} 个楼梯间 3D A* 已就绪！`);
-      } else {
-        const r0 = (res.results || [])[0] || {};
-        const m = r0.metrics || {};
-        const relaxHint = r0.used_relaxed_hard_m ? ` · 硬膨胀自动适配 ${r0.used_relaxed_hard_m}m` : "";
-        showToast(`[${label}] 自动框定并标定成功！${m.num_points || 0}点 · 净空 ${m.min_clearance_m ?? "--"}m${relaxHint}`);
-      }
-    } else {
-      const err = (res && res.error) ? res.error : "自动框定失败";
-      showToast(err, true);
-      const firstFail = ((res && res.results) || []).find(r => !r.ok);
-      if (firstFail) {
-        openStairDiagModal(firstFail.zone_id || targetId, firstFail.name || label, firstFail.error || err, firstFail.diagnosis);
-      }
-    }
-  } catch (e) {
-    showToast("自动框定请求失败: " + e, true);
-  } finally {
-    if (btnOne) btnOne.disabled = false;
-    if (btnAll) btnAll.disabled = false;
-    renderZoneUI();
+    return false;
   }
 }
-
-function openStairDiagModal(zoneId, zoneName, rawErr, diag) {
-  state.diagZoneId = zoneId || (getActiveZone() ? getActiveZone().id : null);
-  state.diagData = diag || null;
-  state.diagBottleneck = (diag && Array.isArray(diag.bottleneck_xyz)) ? diag.bottleneck_xyz : null;
-
-  document.getElementById("diagZoneName").textContent = zoneName || state.diagZoneId || "楼梯间";
-  document.getElementById("diagSummary").textContent = (diag && diag.summary) || "3D 体素 A* 未找到无碰连通路径";
-  document.getElementById("diagRawDetail").textContent = (diag && diag.detail) || rawErr || "";
-
-  // KPI 胶囊
-  const kpis = [];
-  if (state.diagBottleneck) {
-    const b = state.diagBottleneck;
-    kpis.push(`<span class="diag-kpi hot">● 卡点坐标: (${b[0]}, ${b[1]}, ${b[2]}) m</span>`);
-  }
-  if (diag && diag.start_reached_z_range) {
-    kpis.push(`<span class="diag-kpi">起点可达 Z: [${diag.start_reached_z_range[0]}..${diag.start_reached_z_range[1]}]m</span>`);
-  }
-  if (diag && diag.goal_reached_z_range) {
-    kpis.push(`<span class="diag-kpi">终点可达 Z: [${diag.goal_reached_z_range[0]}..${diag.goal_reached_z_range[1]}]m</span>`);
-  }
-  if (diag && diag.gap_dist_m != null) {
-    kpis.push(`<span class="diag-kpi">断口间距: ${diag.gap_dist_m} m</span>`);
-  }
-  document.getElementById("diagKpis").innerHTML = kpis.join("");
-
-  const causes = (diag && diag.causes && diag.causes.length)
-    ? diag.causes
-    : [rawErr || "当前楼梯间范围框或上下楼梯口标点无法构成连续 3D 无碰通路"];
-  const sugs = (diag && diag.suggestions && diag.suggestions.length)
-    ? diag.suggestions
-    : [
-        "点击「一键自动框定并标定」，由系统自动识别楼梯井并在防火门内侧选取最优楼梯口",
-        "或切到 3D 全图确认紫色范围框是否完整包住半层折返平台与起终点",
-      ];
-  document.getElementById("diagCauses").innerHTML = causes.map(c => `<li>${c}</li>`).join("");
-  document.getElementById("diagSuggestions").innerHTML = sugs.map(s => `<li>${s}</li>`).join("");
-
-  const actions = (diag && diag.quick_actions && diag.quick_actions.length)
-    ? diag.quick_actions
-    : [
-        { id: "auto_calibrate", label: "✦ 一键自动框定并标定", primary: true },
-        { id: "expand_box", label: "外扩范围框 +1.2m 重试", primary: false },
-        { id: "reduce_hard_022", label: "硬膨胀降至 0.22m 重试", primary: false },
-      ];
-  const actHtml = actions.map(a => {
-    const cls = a.primary ? "btn btn-auto-cal" : "btn";
-    return `<button class="${cls}" onclick="runDiagQuickAction('${a.id}')">${a.label}</button>`;
-  }).join("") + `<button class="btn" style="margin-left:auto;" onclick="closeStairDiagModal()">手动调整</button>`;
-  document.getElementById("diagActions").innerHTML = actHtml;
-
-  document.getElementById("stairDiagModal").classList.add("show");
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
-}
-
-function closeStairDiagModal() {
-  document.getElementById("stairDiagModal").classList.remove("show");
-}
-
-async function runDiagQuickAction(actionId) {
-  const zid = state.diagZoneId || (getActiveZone() ? getActiveZone().id : null);
-  if (zid) {
-    state.activeZoneId = zid;
-    renderZoneUI();
-  }
-  if (actionId === "auto_calibrate") {
-    closeStairDiagModal();
-    await autoCalibrateStairwell(false);
-    return;
-  }
-  if (actionId === "view_3d_bottleneck") {
-    closeStairDiagModal();
-    await switchTo3DView();
-    if (state.diagBottleneck) {
-      showToast(`已在 3D 视图中以红色光点标出卡点 (${state.diagBottleneck.join(", ")})`);
+async function chooseSurface(x,y) {
+  const res=await apiPost("/api/pct_surfaces",{x,y,map_id:state.mapId});
+  if(!res.ok) throw new Error(res.error);
+  if(!res.surfaces.length) throw new Error("这里没有已确认的通行面，请在三维视图中查看");
+  if(res.surfaces.length===1) return res.surfaces[0];
+  const dlg=document.getElementById("pctChoose");
+  const choices=dlg.querySelector("section");
+  choices.replaceChildren();
+  return new Promise(resolve=>{
+    let selected=null;
+    for(const p of res.surfaces.slice().reverse()) {
+      const btn=document.createElement("button");
+      btn.className="btn"; btn.textContent="地面 "+p[2].toFixed(2)+" m　·　"+p[0].toFixed(2)+", "+p[1].toFixed(2);
+      btn.onclick=()=>{ selected=p; dlg.close(); };
+      choices.append(btn);
     }
-    return;
-  }
-  const z = getActiveZone();
-  if (!z) return closeStairDiagModal();
-  closeStairDiagModal();
-  if (actionId === "expand_box") {
-    document.getElementById("zXmin").value = (Number(z.x_min) - 1.2).toFixed(2);
-    document.getElementById("zXmax").value = (Number(z.x_max) + 1.2).toFixed(2);
-    document.getElementById("zYmin").value = (Number(z.y_min) - 1.2).toFixed(2);
-    document.getElementById("zYmax").value = (Number(z.y_max) + 1.2).toFixed(2);
-    await saveCurrentZone();
-    return;
-  }
-  if (actionId === "reduce_hard_022") {
-    document.getElementById("zHard").value = "0.22";
-    await saveCurrentZone();
-    return;
-  }
-  if (actionId === "voxel_020") {
-    document.getElementById("zVox").value = "0.20";
-    await saveCurrentZone();
-    return;
-  }
-}
-
-function silentAutoPlanAllReadyZones() {
-  state.stairwellZones.forEach(z => {
-    if (z.entry_lower && z.entry_upper && (!z.auto_path || z.auto_path.length < 2)) {
-      silentPlanStairwell(z.id, false);
-    }
+    dlg.onclose=()=>resolve(selected);
+    dlg.showModal();
   });
 }
-
-// ==============================================================================
-// 6. 路径点楼层分组卡片、规划联通与校验
-// ==============================================================================
-function renderFloorPathGroups() {
-  const container = document.getElementById("floorPathGroups");
-  if (!container) return;
-  const floors = state.floors.length ? state.floors : [{ id: "floor_1", floor_index: 1, label: "1F", z_floor: -0.45 }];
-  const activeId = state.activeLayerId;
-
-  container.innerHTML = floors.map(fl => {
-    const fid = fl.id;
-    const tag = floorTag(fl);
-    const pts = state.floorPaths[fid] || [];
-    const isAct = (state.viewMode === "2d" && activeId === fid);
-    const countLabel = pts.length ? `${pts.length}点` : "空";
-    const chipsHtml = pts.length
-      ? pts.map((p, idx) => {
-          const isPortal = !!p[3];
-          const lbl = isPortal ? p[3] : `${tag}-${idx + 1}`;
-          return `<span class="fp-chip ${isPortal ? "portal-chip" : ""}">${lbl} (${p[0].toFixed(1)}, ${p[1].toFixed(1)})</span>`;
-        }).join("")
-      : '<span class="fp-empty">未选择当前层点</span>';
-
-    const actsHtml = pts.length
-      ? `<div class="fp-group-actions">
-           <button class="btn btn-xs" onclick="undoFloorPoint('${fid}')">撤回</button>
-           <button class="btn btn-xs" onclick="clearFloorPoints('${fid}')">清空</button>
-         </div>`
-      : "";
-
-    return `<div class="fp-group ${isAct ? "active-floor" : ""}">
-      <div class="fp-group-hdr">
-        <span class="fp-group-title" onclick="switchToFloor('${fid}')">${tag} 路径点 <span style="color:var(--muted);font-weight:600;">(${countLabel})</span></span>
-        ${actsHtml}
-      </div>
-      <div class="fp-chips">${chipsHtml}</div>
-    </div>`;
-  }).join("");
-}
-
-function undoFloorPoint(fid) {
-  const arr = state.floorPaths[fid];
-  if (arr && arr.length) arr.pop();
-  if (!arr || !arr.length) {
-    delete state.floorPaths[fid];
-    state.floorPathOrder = state.floorPathOrder.filter(id => id !== fid);
-  }
-  state.floorPathsDirty = true;
-  renderFloorPathGroups();
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
-}
-function undoLastFloorPoint() {
-  const activeId = state.activeLayerId;
-  if (state.floorPaths[activeId] && state.floorPaths[activeId].length) {
-    undoFloorPoint(activeId);
+async function selectPoint(p,tool) {
+  if (!p || state.execInFlight) return;
+  if (tool==="pose") {
+    if(state.runMode==="real" && state.online) {
+      const yaw=(Number(document.getElementById("initPoseYawDeg").value)||0)*Math.PI/180;
+      const res=await apiPost("/api/publish_initialpose",{x:p[0], y:p[1],ground_z:p[2],yaw,map_id:state.mapId});
+      if (!res.ok) return showToast(res.error||"重定位失败",true);
+      state.realTrail=[];
+      showToast(res.warning||"已发送重定位初值",!!res.warning);
+    } else state.virtualStart=p;
+    selectionChanged();
+    setTool("waypoint");
     return;
   }
-  for (let i = state.floorPathOrder.length - 1; i >= 0; i--) {
-    const fid = state.floorPathOrder[i];
-    if (state.floorPaths[fid] && state.floorPaths[fid].length) {
-      undoFloorPoint(fid);
-      return;
+  if (tool==="goal") {
+    if (!state.virtualStart && state.runMode==="sim") {
+      state.virtualStart=state.pctPoints[0] || [0,0,-state.bodyHeight];
     }
-  }
-  showToast("没有可撤回的选点");
+    state.pctPoints=[p];
+  } else state.pctPoints.push(p);
+  selectionChanged();
+  if (robotAnchor() || state.virtualStart || state.pctPoints.length>=2) await planSelection();
 }
-function clearFloorPoints(fid) {
-  delete state.floorPaths[fid];
-  state.floorPathOrder = state.floorPathOrder.filter(id => id !== fid);
-  state.floorPathsDirty = true;
-  renderFloorPathGroups();
-  drawMap();
-  if (state.viewMode === "3d") rvizEngine.render();
+async function pickXY(x,y,tool) {
+  if(state.pickPending || state.execInFlight) return;
+  const seq=state.planSeq;
+  state.pickPending=true;
+  let p;
+  try { p=await chooseSurface(x,y); }
+  catch(err) { showToast(err.message,true); }
+  finally { state.pickPending=false; }
+  if (seq===state.planSeq) await selectPoint(p,tool);
+}
+function addressKey() {return "m20:poi:"+state.mapId;}
+function addresses() {
+  try {return JSON.parse(localStorage.getItem(addressKey())||"[]").filter(a=>typeof a.name==="string" &&
+    Array.isArray(a.point) && a.point.length===3 && a.point.every(Number.isFinite));}
+  catch(_) {return [];}
+}
+function renderAddresses() {
+  const box=document.getElementById("pctPlaces");
+  box.replaceChildren();
+  for (const a of addresses()) {
+    const row=document.createElement("div"), link=document.createElement("button"), del=document.createElement("button");
+    row.className="row"; link.className="btn"; del.className="btn btn-xs";
+    link.style.flex="1"; link.textContent=a.name+"  ·  "+a.point[2].toFixed(2)+" m";
+    link.title="设为目标　"+fmtXYZ(a.point);
+    link.onclick=()=>selectPoint(a.point,"goal");
+    del.textContent="移除";
+    del.onclick=()=>storePlaces(addresses().filter(b=>b.name!==a.name));
+    row.append(link,del);box.append(row);
+  }
+}
+function storePlaces(data) {
+  try { localStorage.setItem(addressKey(),JSON.stringify(data)); renderAddresses(); }
+  catch(_) { showToast("浏览器无法保存地址",true); }
+}
+function rememberPlace() {
+  const text=document.getElementById("pctName"), name=text.value.trim(), point=state.pctPoints.at(-1)||state.virtualStart;
+  if(!name||!point) return showToast("先点选地面，再输入房间名",true);
+  if(addresses().some(a=>a.name===name)) return showToast("该名称已使用",true);
+  storePlaces([...addresses(),{name,point}]);text.value="";
 }
 
 function recomputeRouteCumS() {
@@ -2304,93 +1674,6 @@ function recomputeRouteCumS() {
   state.cumS = arr;
 }
 
-function getRealRobotFloorAnchor() {
-  if (state.runMode !== "real" || !state.online) return null;
-  const live = state.live || {};
-  if (!live.odom_alive || !live.robot_pose || isLivePoseDiverged()) return null;
-  const rp = live.robot_pose;
-  const gz = Number((rp.z - state.bodyHeight).toFixed(3));
-  const nearest = findNearestFloorByZ(gz);
-  const fid = nearest ? nearest.id : (state.floors[0] ? state.floors[0].id : "floor_1");
-  return {
-    floor_id: fid,
-    point: [Number(rp.x.toFixed(3)), Number(rp.y.toFixed(3)), gz],
-  };
-}
-
-async function connectFloorPaths() {
-  const legs = state.floorPathOrder
-    .filter(fid => (state.floorPaths[fid] || []).length > 0)
-    .map(fid => ({
-      floor_id: fid,
-      points: state.floorPaths[fid].map(p => [p[0], p[1], p[2]])
-    }));
-  const userPts = legs.reduce((acc, l) => acc + l.points.length, 0);
-  const robotAnchor = getRealRobotFloorAnchor();
-
-  if (robotAnchor) {
-    if (userPts < 1) {
-      showToast("请先在楼层画布上至少点选 1 个目标路径点（起点已默认锚定机器狗当前位置）", true);
-      return false;
-    }
-    if (legs[0].floor_id === robotAnchor.floor_id) {
-      const p0 = legs[0].points[0];
-      const d0 = Math.hypot(p0[0] - robotAnchor.point[0], p0[1] - robotAnchor.point[1]);
-      if (d0 < 0.25 && userPts === 1) {
-        showToast("所选路径点与机器狗当前位置过近 (<0.25m)，请再点选一个目标点", true);
-        return false;
-      }
-      if (d0 < 0.15) {
-        legs[0].points[0] = robotAnchor.point;
-      } else {
-        legs[0].points.unshift(robotAnchor.point);
-      }
-    } else {
-      legs.unshift({ floor_id: robotAnchor.floor_id, points: [robotAnchor.point] });
-    }
-  } else if (userPts < 2) {
-    showToast("请先在楼层画布上至少点选 2 个平层路径点", true);
-    return false;
-  }
-
-  const allowDoor = !!(document.getElementById("chkDoorwayFallback") && document.getElementById("chkDoorwayFallback").checked);
-  showToast(robotAnchor
-    ? "正在从机器狗当前位置联通至所选路径点..."
-    : "正在联通多层路径并拼接 3D 体素 A* 楼梯段...");
-  let res;
-  try {
-    res = await apiPost("/api/connect_floor_paths", {
-      floor_paths: legs,
-      use_astar: true,
-      ref_height: state.refHeight,
-      allow_doorway_fallback: allowDoor,
-    });
-  } catch (err) {
-    showToast("一键联通请求异常（请检查网络/服务）: " + err, true);
-    return false;
-  }
-  if (!res || !res.ok) {
-    applyNewWaypoints([], [], res && res.validation);
-    showToast((res && res.error) || "联通失败", true);
-    if (res && (res.diagnosis || res.failed_zone_id)) {
-      openStairDiagModal(res.failed_zone_id, res.failed_zone_name, res.error, res.diagnosis);
-    }
-    return false;
-  }
-  state.diagBottleneck = null;
-  state.floorPathsDirty = false;
-  applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation);
-  refreshStateQuiet();
-  showToast(`Mode 3 · ${res.planning_ms} ms · ${state.waypoints.length} 点 · 长 ${res.validation.stats.total_length_m}m`);
-  return true;
-}
-
-function getEffectiveStart() {
-  const rp = getActiveRobotPose();
-  if (rp) return [rp.x, rp.y, Number((rp.z - state.bodyHeight).toFixed(4))];
-  return state.virtualStart;
-}
-
 function updateStartGoalText() {
   const st = getEffectiveStart();
   const sEl = document.getElementById("startText");
@@ -2398,7 +1681,7 @@ function updateStartGoalText() {
   if (sEl) {
     sEl.textContent = st
       ? `(${st[0].toFixed(2)}, ${st[1].toFixed(2)}, z=${st[2].toFixed(2)})`
-      : "默认 1F 原点 (0, 0)";
+      : "点选起点或默认地图原点";
   }
   if (gEl) {
     gEl.textContent = state.lastGoal
@@ -2407,45 +1690,11 @@ function updateStartGoalText() {
   }
 }
 
-async function planToGoalXY(gx, gy) {
-  const layer = getActiveLayer();
-  let start = getEffectiveStart();
-  if (!start) {
-    const f0 = state.floors[0];
-    start = [0.0, 0.0, f0 ? f0.z_floor : -state.bodyHeight];
-  }
-  const flatZ = layer.kind === "floor" ? layer.z_floor : null;
-  const gBand = layer.kind === "floor" ? getFloorVoronoiBand(layer.id) : null;
-  const allowDoor = !!(document.getElementById("chkDoorwayFallback") && document.getElementById("chkDoorwayFallback").checked);
-  const res = await apiPost("/api/plan_goal", {
-    goal_x: gx, goal_y: gy, start_xyz: start,
-    z_min: gBand ? gBand.lo : layer.z_min,
-    z_max: gBand ? gBand.hi : layer.z_max,
-    flat_lock_z: flatZ,
-    use_astar: true, ref_height: state.refHeight, allow_doorway_fallback: allowDoor,
-  });
-  if (!res.ok) {
-    applyNewWaypoints([], [], res.validation);
-    showToast(res.error || "规划失败", true);
-    if (res.diagnosis || res.failed_zone_id) {
-      openStairDiagModal(res.failed_zone_id, res.failed_zone_name, res.error, res.diagnosis);
-    }
-    return;
-  }
-  state.diagBottleneck = null;
-  state.floorPathsDirty = false;
-  state.lastGoal = [gx, gy, res.goal_probe ? res.goal_probe.z : res.waypoints[res.waypoints.length - 1][2]];
-  applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation);
-  updateStartGoalText();
-  refreshStateQuiet();
-  showToast(`Mode 3 · ${res.planning_ms} ms · ${state.waypoints.length} 点 · 长 ${res.validation.stats.total_length_m}m`);
-}
-
 function planManualGoal() {
   const gx = parseFloat(document.getElementById("manualGoalX").value);
   const gy = parseFloat(document.getElementById("manualGoalY").value);
   if (!Number.isFinite(gx) || !Number.isFinite(gy)) return showToast("请输入有效的 X / Y 坐标", true);
-  planToGoalXY(gx, gy);
+  pickXY(gx,gy,"goal");
 }
 
 function applyNewWaypoints(wps, comWps, validation) {
@@ -2458,7 +1707,11 @@ function applyNewWaypoints(wps, comWps, validation) {
   drawMap();
   drawProfile();
   drawEgoMonitor();
-  if (state.viewMode === "3d") rvizEngine.render();
+  if (state.viewMode === "3d") {
+    if (state.meshData && rvizEngine.cloud?.pct &&
+        rvizEngine.cloud.anchorKey !== groundAnchorKey()) refreshModel(false);
+    else rvizEngine.render();
+  }
 }
 
 function renderValidationBanner() {
@@ -2468,22 +1721,52 @@ function renderValidationBanner() {
     box.className = "val-banner";
     box.innerHTML = `<span class="val-icon" style="background:#CBD5E1;color:#334155;">i</span>
       <div><div><b>尚未生成完整 Mode 3 路径</b></div>
-      <div class="val-sub">在各楼层点击选点后点“一键联通”即可自动规划</div></div>`;
+      <div class="val-sub">在实色地面选择起点和目标，路线自动生成</div></div>`;
     return;
   }
   const s = v.stats || {};
-  const cls = v.passed ? "pass" : "fail";
-  const ico = v.passed ? "✓" : "✕";
-  const title = v.passed ? "静态校验通过" : "静态校验未通过";
-  const sub = `${s.num_points || state.waypoints.length}点 · 总长 ${s.total_length_m ?? 0}m · 最大坡度 ${s.max_slope_deg ?? 0}°`;
+  const opt=s.optimizer;
+  const searchFit=s.flat_search,planes=searchFit?.planes||[];
+  const fallback={raw_only:"局部拟合未通过复核",recheck:"平面重搜未通过复核",no_level:"没有连续可靠的平地"}[searchFit?.status];
+  const single=searchFit?.status==="static"||searchFit?.status==="baseline";
+  const flatSummary=single?
+    `单次 M20 A* · ${searchFit.status==="static"?"静态地面＋转向代价":"原始代价"} · 栅格转向 ${searchFit.grid_turns} 次`:
+    !searchFit?"":`A* ${searchFit.passes} 轮 · `+(planes.length?
+    `水平参考面 ${planes.length} 段`+
+    (planes.length===1?` · 机身 Z ${planes[0].body_z.toFixed(3)} m`:""):
+    (fallback||"未采用水平面")+"，保留原路线");
+  const search=!opt?.upstream_legs?"M20 搜索":opt.upstream_legs===opt.legs?"上游 PCT 搜索":"上游 PCT 与 M20 分段搜索";
+  const optimization=!opt?"":opt.unavailable?"M20 搜索 · 优化器不可用，请检查 pct-setup":
+    search+(opt.fitted?(opt.level_curves?" · GPMP + OSQP 候选":" · GPMP + OSQP 分段优化"):
+      opt.level_curves?"":" · 保留搜索路线")+
+    (opt.level_curves?` · 平地直线或缓弯 ${opt.level_curves} 段`:"")+
+    (opt.preprocess_failed?" · 上游切片不可用":"")+(opt.rejected?" · 优化未通过复核":"");
+  const caution = v.passed && s.near_guard;
+  const cls = caution ? "caution" : v.passed ? "pass" : "fail";
+  const ico = caution ? "!" : v.passed ? "✓" : "✕";
+  const title = caution ? "路线已生成 · 实时保护可能停车" : v.passed ? "静态校验通过" : "静态校验未通过";
+  const sub = `楼梯步态 ${s.gait_sections||0} 段 · ${s.num_points || state.waypoints.length}点 · 总长 ${s.total_length_m ?? 0}m · 最大坡度 ${s.max_slope_deg ?? 0}°`;
+  const segments = (s.terrain || []).map(t =>
+    `${t.name}（距起点 ${t.start_m}–${t.end_m} m）`).join(" · ");
+  const model = {simulation:"离线估算", measured:"实测外形", unverified:"未标定"}[s.envelope_source];
+  const roof = Number.isFinite(s.roof_min_m) ? `上方回波最低 ${+(s.roof_min_m*100).toFixed(1)} cm` : "上方无回波";
+  const clearance = model ? `<div class="val-sub" title="根据沿线点云估算，无回波的区域净空未知。平地按整机外形和余量检查，坡段从严。">${model} · 平地须高于 ${+(s.required_height_m*100).toFixed(1)} cm · ${roof}</div>` : "";
   const errs = (v.errors || []).map(e => `<div class="val-warn-line" style="color:#B91C1C;">✕ ${e}</div>`).join("");
-  const warns = (v.warnings || []).slice(0, 2).map(w => `<div class="val-warn-line">⚠ ${w}</div>`).join("");
+  const warnings = v.warnings || [];
+  const warningLine = w => `<div class="val-warn-line">⚠ ${w}</div>`;
+  const warns = warnings.slice(0,2).map(warningLine).join("") +
+    (warnings.length>2 ? `<details><summary>另有 ${warnings.length-2} 条提示</summary>${warnings.slice(2).map(warningLine).join("")}</details>` : "");
   box.className = `val-banner ${cls}`;
   box.innerHTML = `<span class="val-icon">${ico}</span>
     <div style="min-width:0;">
       <div><b>${title}</b></div>
       <div class="val-sub">${sub}</div>
-      ${errs}${warns}
+      ${flatSummary?`<div class="val-sub" title="${single?'栅格转向统计平滑前的方向变化，未启用路线拟合循环。':'按路线复核静态水平面并重搜。机身 Z 为地图参考高程。'}">${flatSummary}</div>`:""}
+      ${searchFit?.status==="static"?`<div class="val-sub">地形代价降低 ${searchFit.relieved_cells} 格 · 经过低凸起 ${searchFit.bump_cells} 格</div>`:""}
+      ${Number.isFinite(searchFit?.level_reference_m)?`<div class="val-sub">沿途点云已复核 · 水平参考面 ${searchFit.level_reference_m.toFixed(3)} m</div>`:""}
+      ${optimization?`<div class="val-sub">${optimization}</div>`:""}
+      ${segments ? `<div class="val-sub" title="按水平路程标出地形范围，实机提前停稳切步态，离开后恢复">${segments}</div>` : ""}
+      ${clearance}${errs}${warns}
     </div>`;
 }
 
@@ -2517,16 +1800,13 @@ async function deleteWaypoint(idx) {
 }
 
 function clearRoute() {
-  state.floorPaths = {};
-  state.floorPathOrder = [];
-  state.floorPathsDirty = false;
-  state.lastGoal = null;
+  resetSelection();
   state.realTrail = [];
   if (state.live) {
     state.live.bspline_pts = [];
   }
   applyNewWaypoints([], [], null);
-  renderFloorPathGroups();
+  renderSelection();
   updateStartGoalText();
   apiPost("/api/clear_view", {}).catch(() => {});
   showToast("已清空旧路线与历史轨迹");
@@ -2542,7 +1822,7 @@ async function reverseCurrentRoute() {
 
 async function saveRouteYaml(alsoReverse) {
   if (state.waypoints.length < 2) return showToast("请先生成有效路径", true);
-  const filename = document.getElementById("routeFilename").value.trim() || "route_1f_3f.yaml";
+  const filename = document.getElementById("routeFilename").value.trim() || "pct_route.yaml";
   const res = await apiPost("/api/save_route", { filename, waypoints: state.waypoints, also_reverse: alsoReverse });
   if (!res.ok) return showToast(res.error || "保存失败", true);
   await refreshStateQuiet();
@@ -2554,10 +1834,8 @@ async function loadRouteYaml() {
   if (!filename) return showToast("路线目录为空", true);
   const res = await apiPost("/api/load_route", { filename });
   if (!res.ok) return showToast(res.error || "载入失败", true);
-  state.floorPaths = {};
-  state.floorPathOrder = [];
-  state.floorPathsDirty = false;
-  renderFloorPathGroups();
+  resetSelection();
+  renderSelection();
   applyNewWaypoints(res.waypoints, null, res.validation);
   showToast(`已载入路线 ${filename} (${state.waypoints.length} 点)`);
 }
@@ -2610,7 +1888,7 @@ function updateExecutionUI() {
   }
   const anchorBadge = document.getElementById("anchorStartBadge");
   if (anchorBadge) {
-    const showAnchor = !!getRealRobotFloorAnchor();
+    const showAnchor = !!robotAnchor();
     const nextDisp = showAnchor ? "inline-flex" : "none";
     if (anchorBadge.style.display !== nextDisp) anchorBadge.style.display = nextDisp;
   }
@@ -2865,12 +2143,12 @@ async function onPrimaryExecute() {
   state.execInFlight = true;
   updateExecutionUI();
   try {
-    // 若用户刚新增/删改了选点但尚未重新点击「一键联通」，先自动联通最新路径再执行
-    if (state.floorPathsDirty) {
-      const connected = await connectFloorPaths();
+    if(state.pickPending)return;
+    if (state.routeDirty) {
+      const connected = await planSelection();
       if (!connected) return;
     }
-
+    if(!state.validation?.passed)return showToast("请先生成通过检查的路线",true);
     if (state.runMode === "sim") {
       if (state.waypoints.length < 2) {
         return showToast("请先生成完整 Mode 3 路径再启动闭环仿真", true);
@@ -2977,6 +2255,7 @@ function updateTopbarTelemetry() {
       "FLAT CRUISE": "平层巡航 (FLAT CRUISE)",
       "STAIR CLIMB": "楼梯攀爬 (STAIR CLIMB)",
       "STAIR DESCEND": "楼梯下行 (STAIR DESCEND)",
+      "ROUGH": "连续起伏 · 楼梯步态",
       "GOAL REACHED": "已到达终点 (REACHED)",
       "PAUSED": "已暂停 (PAUSED)",
       "E-STOP": "急停触发 (E-STOP)",
@@ -2985,7 +2264,7 @@ function updateTopbarTelemetry() {
     document.getElementById("tbStatus").textContent = zhMap[mSt] || mSt;
   } else {
     document.getElementById("tbGait").textContent = bs
-      ? `${bs.active_gait_name || "步态未确认"} (RL=${bs.motion_state ?? "--"})`
+      ? `${bs.active_gait_name || "步态未确认"} (RL=${bs.motion_state ?? "--"})${Number.isFinite(bs.reported_height) ? ` · 高度反馈 ${bs.reported_height.toFixed(3)}` : ""}`
       : "等待步态反馈";
     const lims = (bs && bs.limits) ? bs.limits : [0.55, 0.35, 0.55];
     document.getElementById("tbLimits").textContent = `${lims.slice(0, 2).map(v => Number(v).toFixed(2)).join(" / ")} m/s · ${Number(lims[2]).toFixed(2)} rad/s`;
@@ -3089,13 +2368,7 @@ async function switchToFloor(layerId) {
   rvizCanvas.style.display = "none";
   document.getElementById("toolBar2D").style.display = "inline-flex";
   document.getElementById("toolBar3D").classList.remove("show");
-  // 若本层关联某个楼梯间，自动联动选中
-  const relZones = zonesForCurrentFloor();
-  if (relZones.length && !relZones.some(z => z.id === state.activeZoneId)) {
-    state.activeZoneId = relZones[0].id;
-  }
   renderFloorUI();
-  renderZoneUI();
   await loadMapSlice();
   resetView();
 }
@@ -3121,8 +2394,7 @@ async function switchTo3DView() {
   for (const f of state.floors) scope.add(new Option(floorTag(f)+" · 单层", "floor:"+f.id));
   for (const z of state.stairwellZones) scope.add(new Option("楼梯 · "+(z.label || z.name || z.id), "zone:"+z.id));
   const f = floorById(state.activeLayerId);
-  const zone = getActiveZone();
-  scope.value = state.diagBottleneck && zone ? "zone:"+zone.id : f ? "floor:"+f.id : "all";
+  scope.value = f ? "floor:"+f.id : "all";
   renderFloorUI();
   resizeCanvases();
   await refreshModel(true);
@@ -3407,6 +2679,16 @@ async function renderBuilding(seq,section,fit,hint) {
 async function refreshModel(fit) {
   if (state.viewMode!=="3d") return;
   const seq=++modelRequest, section=previewSection();
+  const isGround=control3D("view3DStyle").value==="pct";
+  control3D("pctOptions").hidden=!isGround;
+  control3D("view3DScope").style.display=isGround?"none":"";
+  control3D("pctHover").style.display="none";
+  if(isGround) {
+    for(const key of ["cutHeight","cutRoof","prune3D"])control3D(key).parentElement.style.display="none";
+    try {await showGround(seq,fit);}
+    catch(err){if(seq===modelRequest)control3D("rvizStatsHint").textContent=err.message;}
+    return;
+  }
   const solid=control3D("view3DStyle").value==="solid";
   const building=control3D("view3DStyle").value==="model";
   const field=solid ? (section.zone ? "flight3d" : "voxels3d") : "cloud3d";
@@ -3517,11 +2799,14 @@ async function refreshMapList(showNotice = false) {
 async function onMapSelected() {
   const fname = document.getElementById("mapSelect").value;
   if (!fname) return;
-  showToast(`正在加载点云地图 ${fname} 并自动测层高...`);
+  showToast(`正在加载点云地图 ${fname} ...`);
   const res = await apiPost("/api/load_pcd", { filename: fname });
   if (!res.ok) return showToast(res.error || "加载 PCD 失败", true);
   if (res.available_maps) populateMapSelect(res.available_maps, fname);
-  state.diagBottleneck = null;
+  state.mapId=res.map_id; state.meshData=null; state.floorZ=null; state.patches=null; rvizEngine.cloud=null; rvizEngine.glCloudCount=0; control3D("pctAll").checked=false;
+  control3D("trackCheck").open=false;
+  control3D("trackCheck").hidden=true;
+  control3D("trackCheckBody").replaceChildren();
   state.floors = res.floors;
   state.storyHeights = res.story_heights;
   state.stairwellZones = res.stairwell_zones;
@@ -3534,10 +2819,8 @@ async function onMapSelected() {
   state.sim = {};
   state.realTrail = [];
   state.activeLayerId = state.floors[0] ? state.floors[0].id : "all";
-  state.activeZoneId = state.stairwellZones[0] ? state.stairwellZones[0].id : null;
   clearRoute();
   renderFloorUI();
-  renderZoneUI();
   updateExecutionUI();
   updateTopbarTelemetry();
   if (state.viewMode === "3d") {
@@ -3547,7 +2830,6 @@ async function onMapSelected() {
     resetView();
   }
   showToast(`地图加载完成：${(res.num_points || 0).toLocaleString()} 点 · ${state.floors.length} 层`);
-  silentAutoPlanAllReadyZones();
 }
 
 // ==============================================================================
@@ -3789,63 +3071,6 @@ function drawMap() {
 
   }
   paintSurvey(state.slice.plan);
-  // Combine overlapping flights in the overview. Keep the precise calibration boxes in editing tools.
-  const relZones = zonesForCurrentFloor();
-  relZones.forEach((z, zIdx) => {
-    if(plan && !["box","portal"].includes(state.tool)) {
-      const other=relZones.filter(r=>Math.hypot(z.x_min-r.x_min,z.y_min-r.y_min)<.7 &&
-        Math.hypot(z.x_max-r.x_max,z.y_max-r.y_max)<.7);
-      if(other[0]!==z && other[0].auto_path?.length>1) return;
-      if(drawFlightPlan(z,other)) return;
-    }
-    const isAct = z.id === state.activeZoneId || relZones.length === 1;
-    const [x0, y0] = worldToScreen(z.x_min, z.y_max);
-    const [x1, y1] = worldToScreen(z.x_max, z.y_min);
-    const bw = x1 - x0, bh = y1 - y0;
-    mapCtx.save();
-    mapCtx.fillStyle = isAct ? "rgba(124, 58, 237, 0.09)" : "rgba(124, 58, 237, 0.04)";
-    mapCtx.strokeStyle = isAct ? "#7C3AED" : "rgba(124, 58, 237, 0.45)";
-    mapCtx.lineWidth = isAct ? 1.8 : 1.1;
-    mapCtx.setLineDash([6, 4]);
-    mapCtx.fillRect(x0, y0, bw, bh);
-    mapCtx.strokeRect(x0, y0, bw, bh);
-    mapCtx.setLineDash([]);
-
-    // 精致紫色标牌 (按序号错位防重影)
-    const loTag = floorTag(floorById(z.from_floor));
-    const hiTag = floorTag(floorById(z.to_floor));
-    const tagText = `楼梯间 ${loTag}↔${hiTag}`;
-    mapCtx.font = "700 10.5px 'Microsoft YaHei', sans-serif";
-    const tw = mapCtx.measureText(tagText).width + 14;
-    const tx = x0 + Math.max(6, (bw - tw) * 0.5);
-    const ty = y0 + 8 + zIdx * 22;
-    mapCtx.fillStyle = isAct ? "#7C3AED" : "#A78BFA";
-    mapCtx.beginPath();
-    mapCtx.roundRect(tx, ty, tw, 18, 5);
-    mapCtx.fill();
-    mapCtx.fillStyle = "#FFFFFF";
-    mapCtx.fillText(tagText, tx + 7, ty + 12.5);
-    mapCtx.restore();
-  });
-
-  // 正在拖拽的框预览
-  if (state.boxDrawing && state.boxStartWorld && state.boxPreviewWorld) {
-    const bx0 = Math.min(state.boxStartWorld[0], state.boxPreviewWorld[0]);
-    const bx1 = Math.max(state.boxStartWorld[0], state.boxPreviewWorld[0]);
-    const by0 = Math.min(state.boxStartWorld[1], state.boxPreviewWorld[1]);
-    const by1 = Math.max(state.boxStartWorld[1], state.boxPreviewWorld[1]);
-    const [sx0, sy0] = worldToScreen(bx0, by1);
-    const [sx1, sy1] = worldToScreen(bx1, by0);
-    mapCtx.save();
-    mapCtx.fillStyle = "rgba(234, 88, 12, 0.12)";
-    mapCtx.strokeStyle = "#EA580C";
-    mapCtx.lineWidth = 2;
-    mapCtx.setLineDash([5, 3]);
-    mapCtx.fillRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
-    mapCtx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
-    mapCtx.restore();
-  }
-
   // 4) 仅绘制当前楼层的 Mode 3 路径段（严格分层隔离！）
   if (state.waypoints.length >= 2) {
     mapCtx.save();
@@ -3882,90 +3107,8 @@ function drawMap() {
     mapCtx.restore();
   }
 
-  // 5) 仅绘制当前楼层用户选点（严格隔离，不显示其他楼层选点！）
-  const activeLyr = getActiveLayer();
-  const curPts = state.floorPaths[activeLyr.id] || [];
-  if (curPts.length) {
-    const flTag = floorTag(floorById(activeLyr.id) || activeLyr);
-    const robotAnchor = getRealRobotFloorAnchor();
-    const prependDogPreview = !!(
-      robotAnchor &&
-      robotAnchor.floor_id === activeLyr.id &&
-      state.floorPathOrder[0] === activeLyr.id
-    );
-    const previewPts = prependDogPreview ? [robotAnchor.point, ...curPts] : curPts;
-    mapCtx.save();
-    if (previewPts.length >= 2) {
-      mapCtx.strokeStyle = "#EA580C";
-      mapCtx.lineWidth = 2.4;
-      mapCtx.setLineDash([6, 4]);
-      mapCtx.beginPath();
-      previewPts.forEach((p, idx) => {
-        const [sx, sy] = worldToScreen(p[0], p[1]);
-        if (idx === 0) mapCtx.moveTo(sx, sy); else mapCtx.lineTo(sx, sy);
-      });
-      mapCtx.stroke();
-      mapCtx.setLineDash([]);
-    }
-    curPts.forEach((p, idx) => {
-      if (p[3]) return; // 已吸附至楼梯口的点直接复用楼梯口紫标，避免重影
-      const lbl = `${flTag}-${idx + 1}`;
-      drawTagMarker(p[0], p[1], "#EA580C", lbl);
-    });
-    mapCtx.restore();
-  }
-
-  // 6) 仅绘制当前楼层关联的楼梯口 + 磁吸吸附高亮光圈
-  const curPortals = portalsForCurrentFloor();
-  const drawnPortalKeys = new Set();
-  curPortals.forEach(pt => {
-    const key = `${pt.label}_${pt.x.toFixed(1)}_${pt.y.toFixed(1)}`;
-    if (drawnPortalKeys.has(key)) return;
-    drawnPortalKeys.add(key);
-    const [sx, sy] = worldToScreen(pt.x, pt.y);
-    const isSnapped = state.snapTarget && state.snapTarget.label === pt.label && Math.hypot(state.snapTarget.x - pt.x, state.snapTarget.y - pt.y) < 0.05;
-
-    mapCtx.save();
-    if (isSnapped) {
-      // 磁吸金琥珀光圈 + 吸附浮标
-      mapCtx.fillStyle = "rgba(245, 158, 11, 0.22)";
-      mapCtx.strokeStyle = "#F59E0B";
-      mapCtx.lineWidth = 2.2;
-      mapCtx.beginPath(); mapCtx.arc(sx, sy, 15, 0, Math.PI * 2); mapCtx.fill(); mapCtx.stroke();
-
-      const snapTxt = `${pt.label} - 已自动吸附`;
-      const subTxt = "[按Shift解除]";
-      mapCtx.font = "700 10.5px 'Microsoft YaHei', sans-serif";
-      const boxW = Math.max(mapCtx.measureText(snapTxt).width, 86) + 20;
-      const bx = sx - boxW - 18, by = sy - 18;
-      mapCtx.fillStyle = "#FFFBEB";
-      mapCtx.strokeStyle = "#F59E0B";
-      mapCtx.lineWidth = 1.2;
-      mapCtx.beginPath(); mapCtx.roundRect(bx, by, boxW, 34, 7); mapCtx.fill(); mapCtx.stroke();
-      mapCtx.fillStyle = "#B45309";
-      mapCtx.fillText(snapTxt, bx + 10, by + 14);
-      mapCtx.font = "600 9.5px 'Microsoft YaHei', sans-serif";
-      mapCtx.fillStyle = "#92400E";
-      mapCtx.fillText(subTxt, bx + 10, by + 27);
-    }
-
-    mapCtx.fillStyle = isSnapped ? "#F59E0B" : "#7C3AED";
-    mapCtx.strokeStyle = "#FFFFFF";
-    mapCtx.lineWidth = 2.2;
-    mapCtx.beginPath(); mapCtx.arc(sx, sy, 6.5, 0, Math.PI * 2); mapCtx.fill(); mapCtx.stroke();
-
-    if (!isSnapped) {
-      mapCtx.font = "700 10.5px Consolas, monospace";
-      const tw = mapCtx.measureText(pt.label).width + 10;
-      mapCtx.fillStyle = "rgba(255, 255, 255, 0.92)";
-      mapCtx.strokeStyle = "#DDD6FE";
-      mapCtx.lineWidth = 1;
-      mapCtx.beginPath(); mapCtx.roundRect(sx + 9, sy - 9, tw, 18, 5); mapCtx.fill(); mapCtx.stroke();
-      mapCtx.fillStyle = "#6D28D9";
-      mapCtx.fillText(pt.label, sx + 14, sy + 3.5);
-    }
-    mapCtx.restore();
-  });
+  const curPts = state.pctPoints.filter(isPointOnCurrentFloor);
+  curPts.forEach(p => drawTagMarker(p[0],p[1],"#EA580C",String(state.pctPoints.indexOf(p)+1)));
 
   // 7) 实时历史轨迹拖尾与局部 B-spline
   const tele = getActiveTelemetry();
@@ -4065,28 +3208,6 @@ function drawMap() {
     mapCtx.restore();
   }
 
-  // 8.6) 诊断卡点红色警告标记
-  if (state.diagBottleneck) {
-    const [bx, by, bz] = state.diagBottleneck;
-    const [sx, sy] = worldToScreen(bx, by);
-    mapCtx.save();
-    mapCtx.fillStyle = "rgba(220, 38, 38, 0.16)";
-    mapCtx.strokeStyle = "#DC2626";
-    mapCtx.lineWidth = 2.2;
-    mapCtx.beginPath(); mapCtx.arc(sx, sy, 14, 0, Math.PI * 2); mapCtx.fill(); mapCtx.stroke();
-    mapCtx.fillStyle = "#DC2626";
-    mapCtx.beginPath(); mapCtx.arc(sx, sy, 4.5, 0, Math.PI * 2); mapCtx.fill();
-    const lbl = `卡点 (${bx.toFixed(1)}, ${by.toFixed(1)}, z=${bz.toFixed(1)})`;
-    mapCtx.font = "700 10.5px Consolas, monospace";
-    const tw = mapCtx.measureText(lbl).width + 12;
-    mapCtx.fillStyle = "#FEF2F2";
-    mapCtx.strokeStyle = "#DC2626";
-    mapCtx.lineWidth = 1.2;
-    mapCtx.beginPath(); mapCtx.roundRect(sx + 16, sy - 10, tw, 20, 5); mapCtx.fill(); mapCtx.stroke();
-    mapCtx.fillStyle = "#B91C1C";
-    mapCtx.fillText(lbl, sx + 22, sy + 3.5);
-    mapCtx.restore();
-  }
 }
 
 function drawTagMarker(wx, wy, color, label) {
@@ -4120,15 +3241,15 @@ function drawProfile() {
     document.getElementById("profileStats").innerHTML = "总长: <b>--</b> | 高差: <b>--</b> | 最大坡度: <b>--</b>";
     profileCtx.fillStyle = "#94A3B8";
     profileCtx.font = "12px 'Microsoft YaHei', sans-serif";
-    profileCtx.fillText("生成完整 Mode 3 路径后，此处自动显示地面踏面 Z 与离地 +0.50m 质心高程曲线", 14, h * 0.52);
+    profileCtx.fillText("选点后显示地面与机身参考高程。底盘只接收平面速度和转向。", 14, h * 0.52);
     return;
   }
 
   const sArr = state.cumS.length === wps.length ? state.cumS : [0];
   const sMax = Math.max(1.0, sArr[sArr.length - 1]);
   const zs = wps.map(p => p[2]);
-  const zMin = Math.min(...zs, ...state.floors.map(f => f.z_floor)) - 0.9;
-  const zMax = Math.max(...zs.map(z => z + state.refHeight), ...state.floors.map(f => f.z_floor)) + 1.0;
+  const zMin = Math.min(...zs) - 0.15;
+  const zMax = Math.max(...zs) + state.refHeight + 0.20;
 
   const padL = 34, padR = 14, padT = 14, padB = 18;
   const pw = Math.max(20, w - padL - padR);
@@ -4136,17 +3257,17 @@ function drawProfile() {
   const toX = s => padL + (s / sMax) * pw;
   const toY = z => padT + (1.0 - (z - zMin) / Math.max(0.5, zMax - zMin)) * ph;
 
-  // 楼层水平参考虚线
+  // 高程轴按当前路线缩放
   profileCtx.save();
   profileCtx.setLineDash([4, 4]);
   profileCtx.strokeStyle = "#E2E8F0";
   profileCtx.fillStyle = "#64748B";
   profileCtx.font = "600 10px Consolas, monospace";
-  state.floors.forEach(f => {
-    const y = toY(f.z_floor);
+  for (let i=0;i<=3;++i) {
+    const z = zMin+(zMax-zMin)*i/3, y=toY(z);
     profileCtx.beginPath(); profileCtx.moveTo(padL, y); profileCtx.lineTo(padL + pw, y); profileCtx.stroke();
-    profileCtx.fillText(floorTag(f), 4, y + 3.5);
-  });
+    profileCtx.fillText(z.toFixed(1), 4, y + 3.5);
+  }
   profileCtx.restore();
 
   // 柔和曲线下填充
@@ -4190,9 +3311,12 @@ function drawProfile() {
   // 曲线右侧图注
   profileCtx.font = "700 9.5px 'Microsoft YaHei', sans-serif";
   profileCtx.fillStyle = "#EA580C";
-  profileCtx.fillText("Mode 3 地面踏面 Z", padL + pw - 96, Math.max(11, toY(wps[wps.length - 1][2]) - 11));
+  profileCtx.fillText("地面参考高程", padL + pw - 78, Math.max(11, toY(wps[wps.length - 1][2]) - 11));
   profileCtx.fillStyle = "#7C3AED";
-  profileCtx.fillText(`质心参考轨迹 (+${state.refHeight.toFixed(2)}m)`, padL + pw - 116, Math.min(padT + ph - 4, toY(wps[wps.length - 1][2]) + 15));
+  profileCtx.save();
+  profileCtx.textAlign = "right";
+  profileCtx.fillText(`机身参考 +${state.refHeight.toFixed(2)} m（不调身高）`, padL + pw, Math.max(11, toY(wps[wps.length - 1][2]+state.refHeight) - 11));
+  profileCtx.restore();
 
   // 已走轨迹与机器狗当前进度绿点
   const rp = getActiveRobotPose();
@@ -4393,6 +3517,232 @@ function drawEgoMonitor() {
 // ==============================================================================
 // 13. 「3D 全图 (RViz View)」交互式三维引擎 (Three.js 优先 + 内置 WebGL/3D 引擎)
 // ==============================================================================
+// Match the endpoint metric in Tomogram._endpoint, using the complete stack
+// even after a visual cut. Component membership is a preview, not route approval.
+function groundAnchor() {
+  return state.waypoints[0] || getEffectiveStart();
+}
+function groundAnchorKey() {
+  return groundAnchor()?.join(",") || "";
+}
+function groundComponent(data) {
+  const anchor=groundAnchor();
+  if (!anchor || !state.pickRadius) return null;
+  let id=null, best=Infinity;
+  for(let i=0;i<data.length;i+=5) {
+    const dx=data[i]-anchor[0],dy=data[i+1]-anchor[1],dz=Math.abs(data[i+2]-anchor[2]);
+    if(dz>.32 || Math.abs(dx)>=state.pickRadius || Math.abs(dy)>=state.pickRadius)continue;
+    const d=Math.hypot(dx,dy);
+    if(d<state.pickRadius && d+dz<best) {best=d+dz; id=data[i+3];}
+  }
+  return id;
+}
+
+// Surface tiles and context walls have separate geometry. Only tiles participate in picking.
+function groundModel(data, voxels, ceiling, all, component=null) {
+  const pts=[], cols=[], centers=[], wallPts=[], wallCols=[], columns=new Map();
+  const connected=[],pickedZ=[],patches=[],levels=[];
+  let visible=0,flat=0;
+  const fitted=!!state.floorZ && !control3D("pctRaw").checked;
+  let low=Infinity,high=-Infinity;
+  const b={x_min:Infinity,x_max:-Infinity,y_min:Infinity,y_max:-Infinity,z_min:Infinity,z_max:-Infinity};
+  const key=(i,j)=>i*200001+j;
+  function quad(dst,colors,a,b,c,d,rgb) {
+    dst.push(...a,...b,...c,...a,...c,...d);
+    for(let k=0;k<6;k++) colors.push(...rgb);
+  }
+  for(let i=0;i<data.length;i+=5) {
+    const x=data[i],y=data[i+1],z=fitted?state.floorZ[i/5]:data[i+2];
+    const same=component===null || data[i+3]===component;
+    if(same){low=Math.min(low,z);high=Math.max(high,z);}
+    if(data[i+2]>ceiling || (!all && !data[i+4])) continue;
+    connected.push(same);
+    const level=fitted && state.patches?.[i/5] || 0;
+    levels.push(level);
+    if(same){visible++;if(level)flat++;}
+    pickedZ.push(data[i+2]);
+    patches.push(data[i+3]);
+    centers.push(x,y,z);
+    const k=key(Math.round(x/.12),Math.round(y/.12));
+    if(!columns.has(k))columns.set(k,[]);
+    columns.get(k).push(centers.length/3-1);
+    b.x_min=Math.min(x,b.x_min); b.x_max=Math.max(x,b.x_max);
+    b.y_min=Math.min(y,b.y_min); b.y_max=Math.max(y,b.y_max);
+    b.z_min=Math.min(z,b.z_min); b.z_max=Math.max(z,b.z_max);
+  }
+  if(!centers.length) return null;
+  const edges=[[0,-1],[1,0],[0,1],[-1,0]];
+  for(let i=0;i<centers.length;i+=3) {
+    const x=centers[i],y=centers[i+1],z=centers[i+2],r=.06002;
+    const ix=Math.round(x/.12),iy=Math.round(y/.12);
+    const corners=[[x-r,y-r,z],[x+r,y-r,z],[x+r,y+r,z],[x-r,y+r,z]];
+    // Share vertices only across adjoining cells on a gently varying sheet.
+    // A hole, a separate component or a step never acquires a new face.
+    if(fitted && !levels[i/3]) corners.forEach((corner,k)=>{
+      const dx=k===0||k===3?-1:1,dy=k<2?-1:1;
+      let count=1,sum=z;
+      for (const [a,b] of [[dx,0],[0,dy],[dx,dy]]) {
+        const index=columns.get(key(ix+a,iy+b))?.find(j=>patches[j]===patches[i/3] && Math.abs(centers[3*j+2]-z)<.055);
+        if(index!=null){count++;sum+=centers[index*3+2];}
+      }
+      corner[2]=sum/count;
+    });
+    let edge=false, step=false;
+    edges.forEach(([dx,dy],k)=>{
+      const row=columns.get(key(ix+dx,iy+dy))?.find(j=>patches[j]===patches[i/3] && Math.abs(centers[j*3+2]-z)<=.2251);
+      const other=row==null?null:centers[row*3+2];
+      if(other==null)edge=true;
+      else if(Math.abs(other-z)>.085)step=true;
+      if(other!=null && other>=z-(fitted?.055:.018))return;
+      const a=corners[k],c=corners[(k+1)%4],bottom=other??(z-.11);
+      const side=connected[i/3] ? (k%2?[.15,.39,.51]:[.23,.52,.59]) : [.62,.67,.72];
+      quad(pts,cols,a,c,[c[0],c[1],bottom],[a[0],a[1],bottom],side);
+    });
+    const t=(z-b.z_min)/Math.max(2.6,b.z_max-b.z_min);
+    let rgb=step?[.21,.74,.63]:[.43-.12*t,.78-.22*t,.80+.05*t];
+    if(!connected[i/3])rgb=[.83,.86,.89];
+    else if(fitted && state.patches)rgb=levels[i/3]?[.16,.68-.11*t,.75]:[.39,.75-.10*t,.62];
+    else if(component!==null)rgb=step?[.12,.73,.55]:[.18,.68-.11*t,.76];
+    const shade=edge?.78:((ix%8===0 || iy%8===0)?.959:1);
+    quad(pts,cols,...corners,rgb.map(v=>v*shade));
+  }
+  // Show groups of measured vertical returns as faint walls with a light cap.
+  // Neither returns nor caps enter the set of selectable points.
+  if(voxels?.cells) {
+    const {size:s,origin:o,cells}=voxels, groups=new Map();
+    for(let i=0;i<cells.length;i+=3) {
+      const k=key(cells[i],cells[i+1]);
+      if(!groups.has(k)) groups.set(k,{x:o[0]+s*(cells[i]+.5),y:o[1]+s*(cells[i+1]+.5),zs:[]});
+      groups.get(k).zs.push(o[2]+s*(cells[i+2]+.5));
+    }
+    for(const {x,y,zs} of groups.values()) {
+      if(zs.length<3)continue;
+      const ix=Math.round(x/.12),iy=Math.round(y/.12), levels=[];
+      for(const [dx,dy] of [...edges,[1,1],[-1,-1],[1,-1],[-1,1]]) {
+        for(const n of [0,2,3,4,5]) {
+          const heights=columns.get(key(ix+n*dx,iy+n*dy));
+          if(!heights)continue;
+          for(const j of heights) {
+            const z=centers[j*3+2];
+            if(!levels.some(h=>Math.abs(z-h)<.68))levels.push(z);
+          }
+        }
+      }
+      for(const z of levels) {
+        const hits=zs.filter(h=>h>z+.22 && h<z+2.35);
+        if(hits.length<3 || Math.max(...hits)-Math.min(...hits)<.46)continue;
+        const top=z+Math.min(1.35,Math.max(...hits)-z),r=s*.5;
+        const a=[x-r,y-r,top],c=[x+r,y-r,top],d=[x+r,y+r,top],e=[x-r,y+r,top];
+        quad(wallPts,wallCols,a,c,d,e,[.29,.47,.60]);
+        for(const [u,v] of [[a,c],[c,d]])quad(wallPts,wallCols,u,v,[v[0],v[1],z],[u[0],u[1],z],[.50,.64,.74]);
+      }
+    }
+  }
+  const base=pts.length/3;
+  return {solid:true,pct:true,building:true,centers:new Float32Array(centers),bounds:b,
+    fitted,flat,visible,pickedZ:new Float32Array(pickedZ),
+    component,connected:new Uint8Array(connected),anchorKey:groundAnchorKey(),low,high,
+    xyz:new Float32Array(pts.concat(wallPts)),colors:new Float32Array(cols.concat(wallCols)),base};
+}
+
+async function showGround(seq,fit) {
+  const hint=control3D("rvizStatsHint"),slider=control3D("pctCeiling");
+  if (!state.meshData) {
+    hint.textContent="正在从点云提取可通行地面…";
+    const res=await fetch("/api/pct_mesh?profile=1&patches=1");
+    if(!res.ok) throw new Error((await res.json()).error);
+    const data=new Float32Array(await res.arrayBuffer());
+    if(seq!==modelRequest || res.headers.get("X-Map-ID")!==state.mapId)return;
+    state.desktopPlanner=res.headers.get("X-PCT-Desktop")==="1";
+    document.getElementById("pctBaselineLabel").hidden=!state.desktopPlanner;
+    const stride=Number(res.headers.get("X-PCT-Fields"));
+    state.patches=stride===7?new Uint32Array(data.length/stride):null;
+    if(stride===6 || stride===7){
+      state.floorZ=new Float32Array(data.length/stride);
+      for(let i=0;i<state.floorZ.length;i++){
+        state.floorZ[i]=data[stride*i+5];
+        if(state.patches)state.patches[i]=data[stride*i+6];
+        data.copyWithin(i*5,i*stride,i*stride+5);
+      }
+      state.meshData=data.subarray(0,state.floorZ.length*5);
+    }else{state.meshData=data;state.floorZ=null;}
+    control3D("pctRawLabel").hidden=!state.floorZ;
+    state.pickRadius=Number(res.headers.get("X-PCT-Plan-Half-Width"));
+    control3D("trackCheck").hidden=res.headers.get("X-PCT-Track")!=="1";
+    slider.value=100;
+  }
+  const data=state.meshData,all=control3D("pctAll").checked,walls=control3D("pctWalls").checked;
+  if(walls && !state.voxels3d) {
+    const result=await apiGet("/api/pointcloud_3d?solid=1");
+    if(seq!==modelRequest)return;
+    state.voxels3d=result;
+  }
+  let min=Infinity,max=-Infinity;
+  for(let i=0;i<data.length;i+=5) if(all||data[i+4]) {
+    min=Math.min(min,data[i+2]);max=Math.max(max,data[i+2]);
+  }
+  const cut=min+(max-min)*Number(slider.value)/100+.00001;
+  control3D("pctLevel").textContent=slider.value==="100"?"全高":cut.toFixed(1)+" m";
+  const model=groundModel(data,walls?state.voxels3d:null,cut,all,groundComponent(data));
+  if(!model) throw new Error("当前范围没有可选地面");
+  rvizEngine.section={accepts:(x,y,z)=>slider.value==="100"||z<=cut+.17};
+  rvizEngine.setPointCloud(model);
+  if(fit)rvizEngine.resetCamera();else rvizEngine.render();
+  const legend=model.fitted && state.patches?
+    `青色为水平面（${Math.round(100*model.flat/Math.max(1,model.visible))}%）　绿色保留局部高程　`:
+    (model.fitted?"局部拟合　":"原始格高　");
+  hint.textContent=legend+(all?"含未核实表面 · ":"")+(model.component===null ?
+    "按原始格高选点　选起点查看连通范围　右键平移　滚轮缩放" :
+    "灰色与起点不连通　按原始格高选点");
+}
+
+function groundHit(e, details=null) {
+  const cloud=rvizEngine.cloud;
+  if(state.viewMode!=="3d" || !cloud?.pct || control3D("view3DStyle").value!=="pct")return null;
+  const rect=rvizCanvas.getBoundingClientRect(),{yaw,pitch,dist,target}=rvizEngine.cam;
+  const scale=2*Math.tan(23*Math.PI/180)/rect.height;
+  const u=(e.clientX-rect.left-rect.width/2)*scale,v=(rect.top+rect.height/2-e.clientY)*scale;
+  const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),s=Math.sin(pitch);
+  const ox=target[0]+dist*c*a,oy=target[1]+dist*c*b,oz=target[2]+dist*s;
+  const dx=-c*a-u*b-v*s*a,dy=-c*b+u*a-v*s*b,dz=-s+v*c;
+  if (dz>=-1e-5)return null;
+  let best=Infinity, hit=null, near=null, margin=1.8;
+  const arr=cloud.centers;
+  for(let i=0;i<arr.length;i+=3) {
+    const t=(arr[i+2]-oz)/dz;
+    if(t<=.2 || t>=best)continue;
+    const gap=Math.max(Math.abs(ox+t*dx-arr[i]),Math.abs(oy+t*dy-arr[i+1]))-.06002;
+    if(gap>0) {
+      if(gap<.055 && gap/(scale*t)<margin){margin=gap/(scale*t);near=i;}
+      continue;
+    }
+    best=t;hit=i;
+  }
+  const row=hit??near;
+  if(row===null)return null;
+  if(details) details.disconnected=cloud.component!==null && !cloud.connected[row/3];
+  return [arr[row],arr[row+1],cloud.pickedZ[row/3]].map(v=>Number(v.toFixed(4)));
+}
+
+function paintPins(engine) {
+  const pins=control3D("pctPins");
+  pins.replaceChildren();
+  if(!engine.cloud?.pct)return;
+  const {mvp:m}=engine._buildMVP(engine.canvas.width/engine.canvas.height);
+  const pts=[...(robotAnchor()||state.virtualStart?[robotAnchor()||state.virtualStart]:[]),...state.pctPoints];
+  if(!state.pctPoints.length && state.waypoints.length)pts.splice(0,pts.length,state.waypoints[0],state.waypoints.at(-1));
+  pts.forEach(([x,y,z],i)=>{
+    if(!engine.section.accepts(x,y,z))return;
+    const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+    if(w<=.2)return;
+    const pin=document.createElement("span");
+    pin.textContent=i===0?"起":i===pts.length-1?"终":String(i);
+    pin.style.left=(50+50*(m[0]*x+m[4]*y+m[8]*z+m[12])/w)+"%";
+    pin.style.top=(50-50*(m[1]*x+m[5]*y+m[9]*z+m[13])/w)+"%";
+    pins.append(pin);
+  });
+}
+
 class Rviz3DEngine {
   constructor(canvas) {
     this.canvas = canvas;
@@ -4425,7 +3775,7 @@ class Rviz3DEngine {
     }
     // 次优先：内置零依赖 GPU WebGL 着色器引擎（离线/机载 WiFi 60fps 渲染 5.5 万点）
     try {
-      const gl = this.canvas.getContext("webgl", { antialias: true, preserveDrawingBuffer: true });
+      const gl = this.canvas.getContext("webgl", { antialias: true, alpha: false, preserveDrawingBuffer: true });
       if (gl) {
         this._initWebGL(gl);
         this.gl = gl;
@@ -4711,6 +4061,7 @@ class Rviz3DEngine {
   render() {
     if (state.viewMode !== "3d") return;
     this.initRenderer();
+    paintPins(this);
     const w = this.canvas.width, h = this.canvas.height;
     if (!w || !h) return;
 
@@ -4772,7 +4123,13 @@ class Rviz3DEngine {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.glCloudColBuf);
         gl.enableVertexAttribArray(this.glLoc.aCol);
         gl.vertexAttribPointer(this.glLoc.aCol, 3, gl.FLOAT, false, 0, 0);
-        gl.drawArrays(this.cloud.solid ? gl.TRIANGLES : gl.POINTS, 0, this.glCloudCount);
+        if(this.cloud.pct) {
+          gl.drawArrays(gl.TRIANGLES,0,this.cloud.base);
+          gl.uniform1f(this.glLoc.uAlpha,.095);
+          gl.depthMask(true);
+          gl.drawArrays(gl.TRIANGLES,this.cloud.base,this.glCloudCount-this.cloud.base);
+          gl.depthMask(true);
+        } else gl.drawArrays(this.cloud.solid ? gl.TRIANGLES : gl.POINTS,0,this.glCloudCount);
       }
 
       // 2) 动态线框 (网格 + 坐标轴 + 楼梯框 + 3D Mode 3 路径 + 机器狗)
@@ -4792,10 +4149,6 @@ class Rviz3DEngine {
 
       // 3) 关键航点与楼梯口 3D 发光球点
       const mkPos = [], mkCol = [];
-      visible3DZones().forEach(z => {
-        if (z.entry_lower && this.section?.accepts(...z.entry_lower,true)) { mkPos.push(z.entry_lower[0], z.entry_lower[1], z.entry_lower[2] + 0.18); mkCol.push(0.49, 0.23, 0.93); }
-        if (z.entry_upper && this.section?.accepts(...z.entry_upper,true)) { mkPos.push(z.entry_upper[0], z.entry_upper[1], z.entry_upper[2] + 0.18); mkCol.push(0.49, 0.23, 0.93); }
-      });
       if (state.waypoints.length >= 2) {
         const s0 = state.waypoints[0], s1 = state.waypoints[state.waypoints.length - 1];
         if (this.section?.accepts(...s0.slice(0,3),true)) { mkPos.push(s0[0], s0[1], s0[2] + 0.25); mkCol.push(0.06, 0.72, 0.50); }
@@ -4803,10 +4156,6 @@ class Rviz3DEngine {
       }
       const rp = getActiveRobotPose();
       if (rp && this.section?.accepts(rp.x,rp.y,rp.z,true)) { mkPos.push(rp.x, rp.y, rp.z + 0.24); mkCol.push(0.06, 0.72, 0.50); }
-      if (state.diagBottleneck) {
-        mkPos.push(state.diagBottleneck[0], state.diagBottleneck[1], state.diagBottleneck[2] + 0.28);
-        mkCol.push(0.95, 0.12, 0.12);
-      }
       if (mkPos.length) {
         gl.uniform1f(this.glLoc.uPointSize, 9.0 * dpr);
         gl.uniform1f(this.glLoc.uAlpha, 1.0);
@@ -4867,7 +4216,7 @@ class Rviz3DEngine {
           }
           faces.sort((a,b)=>b.d-a.d);
           for(const {i,pts} of faces) {
-            c.fillStyle=c.strokeStyle="rgb("+[0,1,2].map(k=>Math.round(255*colors[i+k])).join()+")";
+            c.globalAlpha=this.cloud.pct && i>=this.cloud.base*3?.065:1; c.fillStyle=c.strokeStyle="rgb("+[0,1,2].map(k=>Math.round(255*colors[i+k])).join()+")";
             c.beginPath();
             for(const [x,y] of pts)c.lineTo(x,y);
             c.closePath(); c.fill(); c.lineWidth=.45; c.stroke();
@@ -4901,12 +4250,33 @@ class Rviz3DEngine {
 
   _bindEvents() {
     this.canvas.addEventListener("contextmenu", e => e.preventDefault());
+    const hover=control3D("pctHover");
+    this.canvas.addEventListener("mouseleave",()=>hover.style.display="none");
+    this.canvas.addEventListener("mousemove",e=>{
+      if(this.dragging)return;
+      const details={},p=groundHit(e,details);
+      hover.style.display=p?"block":"none";
+      this.canvas.style.cursor=p?"crosshair":"grab";
+      if(p){
+        const rect=this.canvas.getBoundingClientRect();
+        hover.style.left=e.clientX-rect.left+"px";
+        hover.style.top=e.clientY-rect.top+"px";
+        hover.firstChild.textContent=fmtXYZ(p)+" m"+(details.disconnected?" · 与起点未连通":"");
+        hover.firstChild.style.background=details.disconnected?"#8b4d10":"";
+        const w=hover.firstChild.offsetWidth+18;
+        hover.firstChild.style.left=e.clientX>rect.right-w?-w+"px":"23px";
+      }
+    });
     this.canvas.addEventListener("mousedown", e => {
+      hover.style.display="none";
+      this.clickStart=[e.clientX,e.clientY];
       this.dragging = e.button === 0 ? "orbit" : "pan";
       this.lastMouse = [e.clientX, e.clientY];
     });
     window.addEventListener("mousemove", e => {
       if (!this.dragging || state.viewMode !== "3d") return;
+      if(this.clickStart && Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4)return;
+      this.clickStart=null;
       const dx = e.clientX - this.lastMouse[0];
       const dy = e.clientY - this.lastMouse[1];
       this.lastMouse = [e.clientX, e.clientY];
@@ -4922,56 +4292,97 @@ class Rviz3DEngine {
       }
       this.render();
     });
-    window.addEventListener("mouseup", () => { this.dragging = null; });
+    window.addEventListener("mouseup", e => {
+      const click=this.dragging==="orbit" && e.button===0 && this.clickStart && e.target===this.canvas &&
+        Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4;
+      this.dragging=null;
+      if(!click || !this.cloud?.pct)return;
+      const p=groundHit(e);
+      if(!p)return showToast("请点在实色地面上");
+      if(state.tool==="pose" && state.runMode==="real")return showToast("实机重定位请在平面图拖动设置朝向",true);
+      selectPoint(p,state.tool).catch(err=>showToast(err.message,true));
+    });
     this.canvas.addEventListener("wheel", e => {
       if (state.viewMode !== "3d") return;
       e.preventDefault();
-      this.cam.dist = Math.max(3.5, Math.min(120, this.cam.dist * (e.deltaY > 0 ? 1.12 : 1 / 1.12)));
+      const old=this.cam.dist;
+      this.cam.dist=Math.max(1.8,Math.min(280,old*(e.deltaY>0?1.12:1/1.12)));
+      const hit=groundHit(e);
+      if(hit && e.deltaY<0)this.cam.target=this.cam.target.map((n,k)=>n+(hit[k]-n)*(1-this.cam.dist/old));
+      hover.style.display="none";
       this.render();
     }, { passive: false });
   }
 }
 
 const rvizEngine = new Rviz3DEngine(rvizCanvas);
-function reset3DCamera() { rvizEngine.resetCamera(); }
-function set3DPreset(p) { rvizEngine.setPreset(p); }
-
-// ==============================================================================
-// 14. 2D 交互事件：磁吸吸附、光标跟随 Tooltip、拖框、平移缩放、剖面联动
-// ==============================================================================
-window.addEventListener("keydown", e => {
-  if (e.key === "Shift") {
-    state.shiftDown = true;
-    if (state.snapTarget) { state.snapTarget = null; updateCursorTooltip(); drawMap(); }
-  }
-});
-window.addEventListener("keyup", e => {
-  if (e.key === "Shift") {
-    state.shiftDown = false;
-    if (state.hoverWorld) evaluateMagneticSnap(state.hoverWorld[0], state.hoverWorld[1]);
-  }
-});
-
-function evaluateMagneticSnap(wx, wy) {
-  if (state.tool !== "floor_path" || state.shiftDown || state.viewMode !== "2d") {
-    state.snapTarget = null;
-    return null;
-  }
-  const [msx, msy] = worldToScreen(wx, wy);
-  const portals = portalsForCurrentFloor();
-  let best = null, bestPx = 1e9;
-  portals.forEach(pt => {
-    const [psx, psy] = worldToScreen(pt.x, pt.y);
-    const dPx = Math.hypot(msx - psx, msy - psy);
-    const dM = Math.hypot(wx - pt.x, wy - pt.y);
-    if ((dPx <= 20 || dM <= 0.50) && dPx < bestPx) {
-      bestPx = dPx;
-      best = pt;
+async function showTrackCheck() {
+  const box=control3D("trackCheckBody"), id=state.mapId;
+  box.textContent="正在沿录制轨迹检查地面…";
+  try {
+    const r=await apiGet("/api/pct_coverage");
+    if(state.mapId!==id)return;
+    if(!r.ok || r.map_id!==id)throw new Error(r.error||"地图已切换，请重试");
+    box.replaceChildren();
+    const line=document.createElement("b"), note=document.createElement("div");
+    line.textContent=`${r.length_m} m 轨迹 · ${r.covered} / ${r.samples} 处附近有通行格`;
+    const missing=r.samples-r.covered;
+    note.textContent=`按 ${Math.round(r.step_m*100)} cm 采样，最近通行格分属 ${r.components} 个区域。`+
+      (missing?`${missing} 处缺格，其中 ${r.with_body_hits} 处有机身高度回波。点击查看最长的断口。`:
+       "沿途覆盖不能替代完整路线规划。");
+    box.append(line,note);
+    for(const g of r.gaps) {
+      const b=document.createElement("button");
+      b.type="button";
+      b.textContent=`距起点 ${g.start_m}–${g.end_m} m　断口 ${g.length_m} m　查看 ↗`;
+      b.title=`估算地面 ${fmtXYZ(g.ground)} m，${g.hits} / ${g.samples} 处有机身高度回波。只移动预览视角。`;
+      b.onclick=async()=>{
+        if(id!==state.mapId)return;
+        if(state.viewMode!=="3d"||!rvizEngine.cloud?.pct)return showToast("请切换到 3D 选点的 PCT 通行地面");
+        await focusSelection([g.ground]);
+        showToast(`断口中点 ${fmtXYZ(g.ground)} m · 仅定位视角`);
+      };
+      box.append(b);
     }
-  });
-  state.snapTarget = best;
-  return best;
+  } catch(err) { if(id===state.mapId)box.textContent=err.message; }
 }
+async function focusSelection(pts=state.waypoints.length ? state.waypoints : state.pctPoints){
+  if(!pts.length)return showToast("先选一个地面点或载入路线");
+  if(!state.meshData || !rvizEngine.cloud?.pct)return;
+  const data=state.meshData;
+  let min=Infinity,max=-Infinity;
+  for(let i=0;i<data.length;i+=5) if(control3D("pctAll").checked||data[i+4]){
+    min=Math.min(min,data[i+2]);max=Math.max(max,data[i+2]);
+  }
+  const lo=[0,1,2].map(k=>Math.min(...pts.map(p=>p[k])));
+  const hi=[0,1,2].map(k=>Math.max(...pts.map(p=>p[k])));
+  control3D("pctCeiling").value=Math.ceil(100*(hi[2]+.8-min)/Math.max(.01,max-min));
+  await refreshModel(false);
+  const camera=rvizEngine.cam, span=hi.map((v,i)=>v-lo[i]);
+  const aspect=rvizCanvas.width/rvizCanvas.height;
+  camera.pitch=.87;
+  camera.yaw=span[0]>=span[1] ? -1.30 : .24;
+  camera.dist=Math.max(4.7,Math.max(span[0],span[1])*2.1/aspect+2.1,Math.min(span[0],span[1])*2.15+2.,span[2]*2.4);
+  camera.target=lo.map((v,i)=>.5*(v+hi[i]));
+  camera.target[2]+=.08*camera.dist;
+  rvizEngine.render();
+}
+async function openOfflinePreview() {
+  if(state.online || state.runMode!=="sim" || state.waypoints.length)return;
+  const query=new URLSearchParams(location.search);
+  if(!query.has("preview") || query.get("map")!==state.mapId.slice(0,16))return;
+  const coords=query.get("preview").split(",").map(Number);
+  if(coords.length<6 || coords.length>384 || coords.length%3 || !coords.every(Number.isFinite))return;
+  state.pctPoints=Array.from({length:coords.length/3},(_,i)=>coords.slice(3*i,3*i+3));
+  selectionChanged();
+  await planSelection();
+  await focusSelection();
+}
+function reset3DCamera() {
+  if(rvizEngine.cloud?.pct){control3D("pctCeiling").value=100;refreshModel(true);}
+  else rvizEngine.resetCamera();
+}
+function set3DPreset(p) { rvizEngine.setPreset(p); }
 
 function updateCursorTooltip() {
   const tip = document.getElementById("cursorTooltip");
@@ -4980,19 +4391,13 @@ function updateCursorTooltip() {
     return;
   }
   const [mx, my] = state.hoverScreen;
-  const snap = state.snapTarget;
-  const x = snap ? snap.x : state.hoverWorld[0];
-  const y = snap ? snap.y : state.hoverWorld[1];
-  const lyr = getActiveLayer();
-  const z = snap ? snap.z : (state.hoverProbe && state.hoverProbe.ok ? state.hoverProbe.z : lyr.z_floor);
+  const [x,y]=state.hoverWorld;
+  const z=state.hoverProbe?.z??getActiveLayer().z_floor;
   const clr = state.hoverProbe && state.hoverProbe.clearance_m != null ? `${state.hoverProbe.clearance_m.toFixed(2)}m` : "--";
   const surf = (state.hoverProbe && state.hoverProbe.surface_type) || "踏面";
 
-  document.getElementById("ctCoord").textContent = `X ${x.toFixed(2)}　Y ${y.toFixed(2)}　规划 Z ${z >= 0 ? "+" : ""}${z.toFixed(2)}`;
+  document.getElementById("ctCoord").textContent = `X ${x.toFixed(2)}　Y ${y.toFixed(2)}　预览 Z ${z >= 0 ? "+" : ""}${z.toFixed(2)}`;
   document.getElementById("ctMeta").textContent = `离墙: ${clr} | ${surf}`;
-  const snapEl = document.getElementById("ctSnap");
-  // 磁吸浮标已在画布楼梯口旁高亮渲染，Tooltip 保持清爽仅显示坐标与净空
-  snapEl.classList.remove("show");
 
   tip.classList.add("show");
   const card = document.getElementById("viewportCard");
@@ -5008,7 +4413,6 @@ function updateCursorTooltip() {
 mapCanvas.addEventListener("contextmenu", e => e.preventDefault());
 mapCanvas.addEventListener("mouseleave", () => {
   state.hoverScreen = null;
-  state.snapTarget = null;
   document.getElementById("cursorTooltip").classList.remove("show");
   drawMap();
 });
@@ -5040,14 +4444,6 @@ mapCanvas.addEventListener("mousedown", e => {
   }
   if (e.button !== 0) return;
 
-  if (state.tool === "box") {
-    if (!getActiveZone()) return showToast("单层地图无楼梯间区域可框定", true);
-    state.boxDrawing = true;
-    state.boxStartWorld = [wx, wy];
-    state.boxPreviewWorld = [wx, wy];
-    drawMap();
-    return;
-  }
   if (state.tool === "pose" && state.runMode === "real" && state.online) {
     state.poseDragging = true;
     state.poseStartWorld = [wx, wy];
@@ -5072,11 +4468,6 @@ mapCanvas.addEventListener("mousemove", e => {
     drawMap();
     return;
   }
-  if (state.boxDrawing) {
-    state.boxPreviewWorld = [wx, wy];
-    drawMap();
-    return;
-  }
   if (state.poseDragging && state.poseStartWorld) {
     state.poseDragWorld = [wx, wy];
     const dxy = Math.hypot(wx - state.poseStartWorld[0], wy - state.poseStartWorld[1]);
@@ -5089,10 +4480,6 @@ mapCanvas.addEventListener("mousemove", e => {
     return;
   }
 
-  const prevSnap = state.snapTarget ? state.snapTarget.label : null;
-  const curSnap = evaluateMagneticSnap(wx, wy);
-  const nextSnap = curSnap ? curSnap.label : null;
-  if (prevSnap !== nextSnap) drawMap();
   updateCursorTooltip();
 
   clearTimeout(probeTimer);
@@ -5127,24 +4514,6 @@ window.addEventListener("mouseup", async () => {
     drawMap();
     await handleCanvasClick(sx, sy);
   }
-  if (state.boxDrawing && state.boxStartWorld && state.boxPreviewWorld) {
-    state.boxDrawing = false;
-    const x0 = Math.min(state.boxStartWorld[0], state.boxPreviewWorld[0]);
-    const x1 = Math.max(state.boxStartWorld[0], state.boxPreviewWorld[0]);
-    const y0 = Math.min(state.boxStartWorld[1], state.boxPreviewWorld[1]);
-    const y1 = Math.max(state.boxStartWorld[1], state.boxPreviewWorld[1]);
-    state.boxStartWorld = null;
-    state.boxPreviewWorld = null;
-    if ((x1 - x0) >= 0.6 && (y1 - y0) >= 0.6) {
-      document.getElementById("zXmin").value = x0.toFixed(2);
-      document.getElementById("zXmax").value = x1.toFixed(2);
-      document.getElementById("zYmin").value = y0.toFixed(2);
-      document.getElementById("zYmax").value = y1.toFixed(2);
-      await saveCurrentZone();
-    } else {
-      drawMap();
-    }
-  }
 });
 
 // 剖面图鼠标悬停与主画布航点双向联动
@@ -5175,106 +4544,7 @@ profileCanvas.addEventListener("mouseleave", () => {
   }
 });
 
-async function handleCanvasClick(wx, wy) {
-  const layer = getActiveLayer();
-  const flatZ = layer.kind === "floor" ? layer.z_floor : null;
-  const snap = evaluateMagneticSnap(wx, wy);
-
-  if (state.tool === "floor_path") {
-    const fid = layer.kind === "floor" ? layer.id : (state.floors[0] ? state.floors[0].id : "floor_1");
-    const flObj = floorById(fid);
-    const px = snap ? snap.x : Number(wx.toFixed(3));
-    const py = snap ? snap.y : Number(wy.toFixed(3));
-    let pz = snap ? snap.z : Number((flObj ? flObj.z_floor : -state.bodyHeight).toFixed(3));
-    if (!snap && state.hoverProbe && state.hoverProbe.point_count > 0
-        && Math.hypot((state.hoverProbe.x ?? 1e9) - px, (state.hoverProbe.y ?? 1e9) - py) <= 0.45) {
-      pz = Number(Number(state.hoverProbe.z).toFixed(3));
-    }
-    const portalTag = snap ? snap.label : null;
-
-    if (!state.floorPaths[fid]) state.floorPaths[fid] = [];
-    if (!state.floorPathOrder.includes(fid)) state.floorPathOrder.push(fid);
-    state.floorPaths[fid].push(portalTag ? [px, py, pz, portalTag] : [px, py, pz]);
-    state.floorPathsDirty = true;
-    renderFloorPathGroups();
-    drawMap();
-    if (state.viewMode === "3d") rvizEngine.render();
-    showToast(portalTag
-      ? `已磁吸添加 ${floorTag(flObj)} 楼梯口 ${portalTag}: (${px.toFixed(2)}, ${py.toFixed(2)})`
-      : `已添加 ${floorTag(flObj)} 路径点 #${state.floorPaths[fid].length}: (${px.toFixed(2)}, ${py.toFixed(2)})`);
-    return;
-  }
-
-  const isPoseTool = state.tool === "pose";
-  const poseBand = (isPoseTool && layer.kind === "floor") ? getFloorVoronoiBand(layer.id) : null;
-  const probe = await apiPost("/api/probe_point", {
-    x: wx,
-    y: wy,
-    z_min: poseBand ? poseBand.lo : layer.z_min,
-    z_max: poseBand ? poseBand.hi : layer.z_max,
-    z_hint: flatZ,
-    flat_lock_z: isPoseTool ? null : flatZ,
-  });
-  const gz = (probe && probe.ok && (!isPoseTool || Number(probe.point_count || 0) > 0))
-    ? probe.z
-    : (flatZ ?? -state.bodyHeight);
-
-  if (state.tool === "goal") {
-    await planToGoalXY(wx, wy);
-    return;
-  }
-
-  if (state.tool === "portal") {
-    const z = getActiveZone();
-    if (!z) return showToast("当前地图无楼梯间区域", true);
-    const updated = collectZoneFromInputs();
-    let side = state.markingPortalSide;
-    if (layer.id === z.from_floor) side = "lower";
-    else if (layer.id === z.to_floor) side = "upper";
-    const pt = [Number(wx.toFixed(3)), Number(wy.toFixed(3)), Number(gz.toFixed(3))];
-    if (side === "lower") updated.entry_lower = pt;
-    else updated.entry_upper = pt;
-
-    const res = await apiPost("/api/update_stairwell_zone", { zone: updated });
-    if (!res.ok) return showToast(res.error || "标定楼梯口失败", true);
-    state.stairwellZones = res.stairwell_zones;
-    renderZoneUI();
-    drawMap();
-
-    const curZ = getActiveZone();
-    if (curZ && curZ.entry_lower && curZ.entry_upper) {
-      showToast("上下两层楼梯口已标齐，后台正静默生成 3D 楼梯路径...");
-      setTool("floor_path");
-      silentPlanStairwell(curZ.id);
-    } else {
-      const nextSide = side === "lower" ? "upper" : "lower";
-      showToast(`已标定 ${side === "lower" ? "下层" : "上层"}楼梯口，请继续标定另一层`);
-      startMarkPortal(nextSide);
-    }
-    return;
-  }
-
-  if (state.tool === "pose") {
-    if (state.runMode === "real" && state.online) {
-      const yawDeg = parseFloat((document.getElementById("initPoseYawDeg") || {}).value || "0") || 0;
-      const yawRad = yawDeg * Math.PI / 180.0;
-      const res = await apiPost("/api/publish_initialpose", { x: wx, y: wy, ground_z: gz, yaw: yawRad });
-      if (!res.ok) return showToast(res.error || "重定位发布失败", true);
-      state.realTrail = [];
-      drawMap();
-      if (res.warning) {
-        showToast(`⚠ ${res.warning}`, true);
-      } else {
-        showToast(`已发布 3D /initialpose: (${wx.toFixed(2)}, ${wy.toFixed(2)}, z=${res.pose.z}, yaw=${yawDeg.toFixed(0)}° | 订阅=${res.subscribers})`);
-      }
-    } else {
-      state.virtualStart = [Number(wx.toFixed(3)), Number(wy.toFixed(3)), Number(gz.toFixed(3))];
-      updateStartGoalText();
-      drawMap();
-      showToast(`已设起点: (${wx.toFixed(2)}, ${wy.toFixed(2)}, z=${gz.toFixed(2)})`);
-    }
-  }
-}
+async function handleCanvasClick(x,y){return pickXY(x,y,state.tool);}
 
 // ==============================================================================
 // 15. 画布自适应尺寸与初始化 / 轻量高频遥测轮询
@@ -5327,7 +4597,7 @@ async function refreshStateQuiet() {
   state.storyHeights = st.story_heights || [];
   state.stairwellZones = st.stairwell_zones || [];
   state.layers = st.layers || [];
-  state.inflationDesign = st.inflation_design || null;
+  state.refHeight=state.bodyHeight;
   state.live = st.live || {};
   state.sim = st.sim || {};
   updateRouteList(st.available_routes || []);
@@ -5387,7 +4657,7 @@ async function init() {
   state.storyHeights = st.story_heights || [];
   state.stairwellZones = st.stairwell_zones || [];
   state.layers = st.layers || [];
-  state.inflationDesign = st.inflation_design || null;
+  state.refHeight=state.bodyHeight;
   state.live = st.live || {};
   state.sim = st.sim || {};
 
@@ -5397,18 +4667,12 @@ async function init() {
   mapSel.addEventListener("focus", () => refreshMapList(false));
 
   state.activeLayerId = state.floors[0] ? state.floors[0].id : (state.layers[0] ? state.layers[0].id : "all");
-  state.activeZoneId = state.stairwellZones[0] ? state.stairwellZones[0].id : null;
-  if (state.floors.length >= 2) {
-    const f0 = floorTag(state.floors[0]).toLowerCase();
-    const fn = floorTag(state.floors[state.floors.length - 1]).toLowerCase();
-    document.getElementById("routeFilename").value = `route_${f0}_${fn}.yaml`;
-  }
+  state.mapId=st.map_id; state.refHeight=state.bodyHeight;
 
   updateRouteList(st.available_routes || []);
   renderFloorUI();
-  renderZoneUI();
   setRunMode(state.runMode);
-  setTool("floor_path");
+  setTool("waypoint");
 
   if (st.initial_waypoints && st.initial_waypoints.length >= 2) {
     let val = null;
@@ -5422,7 +4686,7 @@ async function init() {
   await loadMapSlice();
   resizeCanvases();
   resetView();
-  silentAutoPlanAllReadyZones();
+  if(st.num_points){await switchTo3DView();await openOfflinePreview();}
 
   // 高频轻量闭环轮询 (~12.5 Hz 仿真流 / 在线 ROS 2 实时遥测)
   setInterval(pollLiveTick, 80);

@@ -37,7 +37,16 @@ def test(exe, kind):
         root = pathlib.Path(name)
         scene(root,kind)
         dst = root/'maps'
-        subprocess.run([exe,str(root),str(dst)],check=True)
+        subprocess.run([exe,str(root),str(dst),'--compare-range','2'],check=True)
+        full = (dst/'bievr_loop.pcd').read_bytes()
+        near = (dst/'range_comparison.pcd').read_bytes()
+        assert 0 < len(near.split(b'DATA binary\n')[1]) < len(full.split(b'DATA binary\n')[1])
+        if kind == 'corner':
+            control = root/'control'
+            subprocess.run([exe,str(root),str(control)],check=True)
+            assert not (control/'range_comparison.pcd').exists()
+            for name in ['bievr_loop.pcd','loops.csv','keyposes.csv']:
+                assert (dst/name).read_bytes() == (control/name).read_bytes()
         with open(dst/'loops.csv') as f:
             accepted = [r for r in csv.DictReader(f) if int(r['used'])]
         if kind == 'corner':

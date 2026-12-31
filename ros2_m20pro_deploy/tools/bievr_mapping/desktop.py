@@ -14,28 +14,31 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REMOTE = '/var/opt/robot/data/fyp_nav_ws/m20-bievr/mapper/record.py'
 DEST = 'user@10.21.31.104'
+NOS = 'user@10.21.31.106'
 
 
-def vault(action, value=''):
+def vault(action, value='', *, nos=False):
     """Use only the dedicated M20 entry. Never send credentials to the browser."""
     script = HERE.parents[1]/'windows'/'m20_recorder_vault.ps1'
     try:
         path = subprocess.check_output(['wslpath','-m',str(script)],text=True,timeout=5).strip()
         return subprocess.run(
             ['powershell.exe','-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden',
-             '-ExecutionPolicy','Bypass','-File',path,'-Action',action],
+             '-ExecutionPolicy','Bypass','-File',path,'-Action',action] + (['-Nos'] if nos else []),
             input=value.encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
             timeout=12,check=True).stdout.decode()
     except (OSError, UnicodeError, subprocess.SubprocessError):
         raise RuntimeError('Windows 凭据管理器不可用。请检查当前 Windows 用户或取消勾选记住密码。') from None
 
 
-def credential():
+def credential(*, nos=False):
     # Windows PowerShell 5.1 opens the native credential dialog. No password in HTML or argv.
     script = """$ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $c=Get-Credential -UserName 'user' -Message 'M20 GOS 10.21.31.104 - SSH / sudo'
 if($c){[Console]::Write($c.GetNetworkCredential().Password)}"""
+    if nos:
+        script = script.replace('GOS 10.21.31.104', 'NOS 10.21.31.106')
     result = subprocess.run(['powershell.exe','-NoProfile','-WindowStyle','Hidden','-Command',script],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=100)
     if result.returncode or not result.stdout:
@@ -44,6 +47,8 @@ if($c){[Console]::Write($c.GetNetworkCredential().Password)}"""
 
 
 def arguments(action, body):
+    if action == 'restore' and body.get('confirm_idle') is True:
+        return ['check-idle']
     if action in ('connect','status','disconnect','sync','forget'):
         return ['status']
     if action in ('start','rebuild'):
@@ -76,11 +81,13 @@ class DesktopRecorder:
         self.sync_key = None
         self.local_files = {}
 
-    def _ssh(self):
+    def _ssh(self, *, nos=False):
         proxy = HERE.parents[1]/'windows'/'m20_wifi_ssh.ps1'
         path = subprocess.check_output(['wslpath','-m',str(proxy)],text=True).strip()
-        return ['ssh','-T','-o','ConnectTimeout=10','-o','StrictHostKeyChecking=yes',
-                '-o','ControlMaster=auto','-o','ControlPersist=60','-S',self.session.name+'/gos',
+        # A NOS operation must never reuse the GOS master connection.
+        channel = (['-o','ControlMaster=no','-S','none'] if nos else
+                   ['-o','ControlMaster=auto','-o','ControlPersist=60','-S',self.session.name+'/gos'])
+        return ['ssh','-T','-o','ConnectTimeout=10','-o','StrictHostKeyChecking=yes', *channel,
                 '-o','NumberOfPasswordPrompts=1','-o','ServerAliveInterval=10',
                 '-o','ServerAliveCountMax=2','-o','ProxyCommand=powershell.exe -NoProfile '
                 '-ExecutionPolicy Bypass -File '+shlex.quote(path)+' -RobotHost %h']
@@ -101,7 +108,7 @@ class DesktopRecorder:
                 self._close()
 
     def _run(self, args, out=None):
-        sudo = args[0] in ('start','stop','rebuild')
+        sudo = args[0] in ('start','stop','rebuild','check-idle')
         cmd = (['sudo','-S','-p',''] if sudo else []) + ['python3', REMOTE] + args
         if args[0] == 'track':
             # Read only the optimized XYZ from the same published job. Older GOS
@@ -128,6 +135,28 @@ class DesktopRecorder:
             return json.loads(result.stdout)
         except ValueError:
             raise RuntimeError('未收到机载录制服务的有效响应，请检查 GOS 安装。') from None
+
+    def _restore(self, remember):
+        cached = vault('read', nos=True) if remember else ''
+        secret = cached or credential(nos=True)
+        # After the interactive prompt, check the actual GOS processes again.
+        check = self._run(['check-idle'])
+        if not check.get('ok') or check.get('idle') is not True:
+            raise RuntimeError(check.get('error') or '未确认 GOS 空闲，已取消恢复。')
+        env = dict(os.environ, SSH_ASKPASS=str(HERE/'askpass.sh'), SSH_ASKPASS_REQUIRE='force',
+                   DISPLAY=':0', M20_RECORDER_LOGIN=secret)
+        cmd = "sudo -S -p '' systemctl start planner.service && sleep 2 && systemctl is-active planner.service"
+        result = subprocess.run(self._ssh(nos=True)+[NOS, cmd], env=env, capture_output=True,
+                                input=(secret+'\n').encode(), timeout=30)
+        if result.returncode or result.stdout.strip().splitlines()[-1:] != [b'active']:
+            raise RuntimeError('未确认恢复成功。请检查 NOS 登录、SSH 主机指纹和 planner.service 状态。')
+        msg = 'NOS 已确认原厂局部规划服务运行中。'
+        if remember and not cached:
+            try:
+                vault('write', secret, nos=True)
+            except RuntimeError:
+                msg += '本次未保存 NOS 密码。'
+        return dict(ok=True, connected=True, notice=msg)
 
     def _save_track(self, path, item):
         dest = path.with_suffix('.bievr.json')
@@ -211,6 +240,18 @@ class DesktopRecorder:
                 args = arguments('download', item)
                 result = self._download(args, item)
                 files[item['id']] = result['filename']
+                profile = item.get('profile_sha256')
+                if profile and re.fullmatch('[0-9a-f]{64}', profile):
+                    marker = (self.maps / result['filename']).with_suffix('.localization.json')
+                    binding = dict(backend='bievr-gravity-v1', pcd_sha256=item['sha256'],
+                                   profile_sha256=profile)
+                    if not marker.exists():
+                        with tempfile.TemporaryDirectory(dir=self.maps) as tmp:
+                            artifact = Path(tmp)/marker.name
+                            artifact.write_text(json.dumps(binding))
+                            os.link(artifact, marker)
+                    elif json.loads(marker.read_text()) != binding:
+                        raise RuntimeError('本地定位标记与机载版本不一致，未覆盖。')
                 try:
                     self._save_track(self.maps / result['filename'], item)
                 except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
@@ -230,6 +271,7 @@ class DesktopRecorder:
                 self._close()
                 if action=='forget':
                     vault('forget')
+                    vault('forget', nos=True)
                 return dict(ok=True,connected=False)
             save = False
             if action=='connect' and not self.secret:
@@ -246,6 +288,11 @@ class DesktopRecorder:
             self.expiry.start()
             if action=='download':
                 return self._download(args)
+            if action=='restore':
+                try:
+                    return self._restore(body.get('remember') is True)
+                except RuntimeError as e:
+                    return dict(ok=False, connected=self.secret is not None, error=str(e))
             try:
                 state = self._run(args)
             except Exception:

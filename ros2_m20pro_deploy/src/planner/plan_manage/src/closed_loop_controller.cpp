@@ -14,6 +14,7 @@
 #include <tf2/utils.hpp>
 
 #include "bspline_opt/uniform_bspline.h"
+#include "plan_manage/m20_route.h"
 
 namespace scan_planner
 {
@@ -169,11 +170,14 @@ private:
     traj_duration_ = traj_[0].getTimeSum();
     // A small yaw bias after a landing keeps a front corner pointed
     // at the next riser. Correct it before it accumulates on the flight.
-    const double height_span = points.row(2).maxCoeff() - points.row(2).minCoeff();
-    boost_heading_ = m20_tracking_ && height_span >= 0.08;
+    scan_planner::GradeWindow grade;
+    on_grade_ = false;
+    for (int i=0; m20_tracking_ && !on_grade_ && i<points.cols(); ++i)
+      on_grade_ = grade.add(points.col(i));
+    boost_heading_ = on_grade_;
     // Compare the two halves of the actual spline. A small sideways bow
     // in a straight doorway must not enable stronger turn steering.
-    if (m20_tracking_ && height_span < 0.06)
+    if (m20_tracking_ && !on_grade_)
     {
       const Eigen::Vector3d mid = position.evaluateDeBoorT(0.5 * traj_duration_);
       const Eigen::Vector2d in = (mid - position.evaluateDeBoorT(0.)).head<2>();
@@ -256,7 +260,7 @@ private:
         const double cross = -std::sin(desired_yaw) * pre_pos_error.x()
                             + std::cos(desired_yaw) * pre_pos_error.y();
         const Eigen::Vector3d tangent = traj_[1].evaluateDeBoorT(t_eval);
-        const double slope = tangent.z() / std::max(0.08, tangent.head<2>().norm());
+        const double slope = on_grade_ ? tangent.z() / std::max(0.08, tangent.head<2>().norm()) : 0.;
         const double recovery = cross_track_recovery_ + std::clamp((slope - 0.10) / 0.25, 0., 1.);
         desired_yaw += std::clamp(std::atan2(cross, recovery), -max_cross_track_yaw_, max_cross_track_yaw_);
       }
@@ -299,7 +303,7 @@ private:
     // space at the exit. Keep the ordinary gain on landings and descent.
     const auto ref_vel = traj_[1].evaluateDeBoorT(t_eval);
     const double run_speed = ref_vel.head<2>().norm();
-    const double uphill = m20_tracking_ && ref_vel.z() > .18*run_speed
+    const double uphill = on_grade_ && ref_vel.z() > .18*run_speed
         ? std::clamp(run_speed/.16, 0., 1.) : 0.;
     const double fast_up = fast_ascent_ ? std::clamp((run_speed-.30)/.25, 0., 1.) : 0.;
     const double gain = (1. + turn_weight + uphill*(.85 + .65*fast_up)) * kp_yaw_;
@@ -362,7 +366,7 @@ private:
       // On a fast uphill spline the bridge discards tiny yaw/lateral
       // corrections. Preserve the requested planar speed inside that
       // deadband instead of attenuating it twice after a switchback.
-      if (fast_ascent_ && vel_des.z() > .18*vel_des.head<2>().norm() && vel_des.head<2>().norm() > .55 &&
+      if (fast_ascent_ && on_grade_ && vel_des.z() > .18*vel_des.head<2>().norm() && vel_des.head<2>().norm() > .55 &&
           command.linear.x > .55 && std::abs(command.linear.y) < .10 && std::abs(yaw_command) < .22)
         command.linear.x = std::min(max_vx_, vel_world.norm());
       else
@@ -387,6 +391,7 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr hold_sub_;
   bool boost_heading_{false};
   bool fast_ascent_{false};
+  bool on_grade_{false};
   bool lag_paused_{false}, m20_tracking_{false}, aligning_{false}, bridge_hold_{false};
   bool receive_traj_{false};
   bool have_odom_{false};

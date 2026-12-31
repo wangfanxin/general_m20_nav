@@ -9,6 +9,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/int64.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <plan_manage/m20_route.h>
 #include <vector>
@@ -70,6 +71,9 @@ namespace scan_planner
     bool have_prev_odom_yaw_{false};
     double stair_up_vx_{0.}, climb_ready_until_{-1.};
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr climb_sub_;
+    rclcpp::Subscription<std_msgs::msg::Int64>::SharedPtr flat_sub_;
+    int64_t flat_stamp_{0};
+    double flat_until_{-1.};
     bool tryOrderedSpline();
     bool findNearestReachableBeforeObstacle(Eigen::Vector3d& out_pt) const;
     bool admissible(UniformBspline& spline, double start, bool joining);

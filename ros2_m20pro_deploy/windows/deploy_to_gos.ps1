@@ -73,6 +73,11 @@ $remoteScript = @"
 set -e
 WS="/var/opt/robot/data/fyp_nav_ws"
 REPO="`$WS/SCAN-Planner-Ros2"
+CONTAINER=scan_planner_m20pro
+if [ -d "`$WS/m20-bievr" ] && [ -f "`$WS/m20-mapping-nav/SCAN-Planner-Ros2/scripts/m20_gos.sh" ]; then
+  REPO="`$WS/m20-mapping-nav/SCAN-Planner-Ros2"
+  CONTAINER=m20_mapping_nav
+fi
 mkdir -p "`$REPO" "`$WS/data/maps" "`$WS/data/bags" "`$WS/data/routes" "`$WS/data/logs"
 
 tar -xzf /tmp/m20_deploy_sync.tar.gz -C "`$REPO"
@@ -85,7 +90,9 @@ sed -i 's/\r$//' "`$REPO/deploy.sh" 2>/dev/null || true
 chmod +x "`$REPO/deploy.sh" "`$REPO/scripts"/*.sh "`$REPO/scripts/m20_web_supervisor.py" "`$REPO/src/planner/plan_manage/scripts"/*.py 2>/dev/null || true
 
 # 保持旧路径兼容软链接
-ln -sf "`$REPO/scripts/m20_web_supervisor.py" "`$WS/m20_web_supervisor.py"
+if [ "`$CONTAINER" = scan_planner_m20pro ]; then
+  ln -sf "`$REPO/scripts/m20_web_supervisor.py" "`$WS/m20_web_supervisor.py"
+fi
 
 docker info >/dev/null || { echo '[ERROR] GOS user needs Docker access.'; exit 1; }
 
@@ -107,7 +114,7 @@ if [ "$doBuild" = "full" ]; then
   ./scripts/m20_gos.sh build
 elif [ "$doBuild" = "fast" ]; then
   echo "[GOS] Running incremental build (super_lio + scan_planner)..."
-  docker exec scan_planner_m20pro bash -lc 'source /opt/ros/humble/setup.bash && cd /ws/SCAN-Planner-Ros2 && MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --symlink-install --executor sequential --packages-select super_lio scan_planner --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DRMW_IMPLEMENTATION=rmw_cyclonedds_cpp'
+  docker exec "`$CONTAINER" bash -lc 'source /opt/ros/humble/setup.bash && cd /ws/SCAN-Planner-Ros2 && MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --symlink-install --executor sequential --packages-select super_lio scan_planner --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DRMW_IMPLEMENTATION=rmw_cyclonedds_cpp'
 fi
 
 # 可选：注册开机自启 :8090 控制中心服务

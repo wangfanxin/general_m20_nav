@@ -113,8 +113,11 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
     </div>
     <div class="line">原包大小 <b id="bytes">—</b></div>
     <div class="line">可用空间 <b id="free">—</b></div>
+    <div class="line" id="budgetLine" hidden title="按本次原始传感器数据的平均写入量估算，预留 3 GiB。关键帧等额外写入可能缩短时间。">预计还可录制 <b id="budget">—</b></div>
     <div class="line">预览进度 <b id="progress">—</b></div>
     <div class="line">预览体素 <b id="vox">—</b></div>
+    <div class="line">原厂局部规划 <button type="button" class="quiet" id="restore" disabled>恢复原厂导航</button></div>
+    <label class="line" for="nosRemember">本机单独记住 NOS 密码 <input id="nosRemember" type="checkbox" checked></label>
    </section>
    <section>
     <div class="bar"><h2>重访检查</h2><b id="overlap">待重访</b></div>
@@ -310,15 +313,26 @@ const active=()=>recording()||['closing','rebuilding','checking'].includes(state
 const stamp=()=>{const d=new Date();return 'map_'+new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,19).replaceAll('-','').replaceAll(':','_').replace('T','_')};
 function label(id,v){el(id).textContent=v}
 function fmt(t){return [Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')}
+function diskBudget(s){
+  // capture.py closes the bag below 3 GiB. Only use a live, stable sample.
+  if(s.phase!=='recording'||!s.ready||!(s.elapsed>=10)||!(s.bytes>0)||!Number.isFinite(s.free_gib))return null;
+  return Math.floor(Math.max(0,s.free_gib-3)*2**30*s.elapsed/s.bytes);
+}
 function render(){
   const s=state,p=s.preview,flow=active(),copying=busy==='download',pending=busy && !['preview','status'].includes(busy);
   const frozen=!online||lagging;
+  const budget=frozen?null:diskBudget(s);
+  el('budgetLine').hidden=budget===null;
+  label('budget',budget===null?'—':'约 '+fmt(budget));
   label('connect',online?'断开连接':busy==='connect'?'连接中…':'连接机器狗');
   el('connect').classList.toggle('primary',!online);
   el('connect').disabled=!!pending;
   el('remember').disabled=online||!!pending;
   el('forget').disabled=!!pending;
   el('refresh').disabled=!online||!!pending;
+  el('restore').disabled=frozen||flow||!!pending;
+  el('nosRemember').disabled=!!pending;
+  label('restore',busy==='restore'?'正在确认…':'恢复原厂导航');
   label('network',online?(lagging?'数据延迟':'GOS 已连接'):lastUpdate?'连接已断开':'未连接 GOS');
   el('network').className='badge '+(frozen?lastUpdate?'warn':'':'ok');
   el('phase').className='badge '+(frozen&&flow?'warn':recording()?'rec':s.phase==='done'?'ok':'');
@@ -347,7 +361,7 @@ function render(){
   label('syncState',s.phase!=='done'?'':s.local_file?'已同步到顶部地图列表 · '+s.local_file:'文件已保存在机器狗上，等待同步');
   let msg='';
   if(recording())msg=frozen?'这是断开前的状态，重连确认后再操作。':
-    s.live_error?'仍在保存原始数据。':!p?.poses || s.elapsed<4?'请保持静止，等待传感器与 BIEVR 初始化。':
+    s.live_error?'仍在保存原始数据。':!p?.poses || s.elapsed<4?'保持静止至少 3 秒，等待重力对齐和首帧预览。':
     !s.ready?'传感器接收异常，请检查雷达与 IMU。':
     p.age>3||s.queued>=8?'机载建图正在追赶，当前画面有延迟。':'雷达、IMU 和实时建图已就绪。';
   if(s.phase==='closing')msg='正在保存原包并处理最后几帧。';
@@ -361,10 +375,12 @@ function render(){
     (online&&!flow && s.free_gib<(replay?2:4)?'空间不足，请先整理机载录包。':'') ||
     (s.low_disk?'空间不足，已自动结束采集。':'') || s.warning ||
     (recording()&&(s.live_error || (lagging?'预览更新超时，画面已冻结。':p?.age>3?'实时建图暂未更新，请检查传感器。':s.queued>=8?'积压 '+s.queued+' 帧，原包仍在保存。':''))) ||
+    (budget!==null&&budget<=60?'预计剩余录制时间不超过 1 分钟，请尽快结束录制。可用空间低于 3 GiB 时会自动封包。':'') ||
     (p?.clipped?'预览已到体素上限，完整建图仍在继续。':'');
   label('alert',note||'');el('alert').hidden=!note;
   label('guide',busy==='connect'?'正在连接 GOS。首次使用请在 Windows 凭据窗口输入密码。':flow?
-    '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':'录制时实时运行 BIEVR，结束后优化回环。不会自动切换导航地图。');
+    '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':replay?
+    '重建会保留原包和旧地图。':'跟随时尽量错开雷达视线。回程补扫无人遮挡的门口、拐角和楼梯平台。结束后优化回环，不会自动切换导航地图。');
   label('mode',loaded?(frozen?'画面冻结 · 等待重连':recording()?(s.live_error||p?.age>3?'预览暂停':
     loaded<p?.voxels?'正在补齐历史点云':'BIEVR · 实时建图'):'录制轨迹 · 回环前'):'等待数据');
   label('emptyTitle',flow?(s.replay?'正在重建历史录包':'等待 BIEVR 输出'):'准备接收机载点云');
@@ -398,12 +414,14 @@ async function run(action,body={}){
     if(!next.ok){
       if(!next.connected)online=false;
       if(!initial)warning=next.error||'请求未完成，请刷新。';
+    }else if(action==='restore'){
+      showToast(next.notice);
     }else if(action==='download'){
       state.local_file=next.filename;
       await view.openMap(next.filename);
     }else if(action==='disconnect'||action==='forget'){
       online=false;
-      if(action==='forget')warning='已清除本机保存的 GOS 密码。下次连接时请重新输入。';
+      if(action==='forget')warning='已清除本机保存的 GOS 和 NOS 密码。下次连接时请重新输入。';
     }else{
       online=!!next.connected;lagging=false;lastUpdate=Date.now();
       if(next.id!==activeId)clearMap(next.id);
@@ -434,8 +452,12 @@ async function run(action,body={}){
   }
 }
 el('connect').onclick=()=>online?run('disconnect'):run('connect',{remember:el('remember').checked});
+el('restore').onclick=()=>{
+  if(!confirm('确认机器狗停稳、没有导航任务，恢复 NOS 原厂局部规划服务？此操作不会结束正在运行的任务。'))return;
+  run('restore',{confirm_idle:true,remember:el('nosRemember').checked});
+};
 el('forget').onclick=()=>{
-  if(confirm('清除这台电脑保存的 GOS 密码并断开连接？机载任务将继续运行。'))run('forget');
+  if(confirm('清除这台电脑保存的 GOS 和 NOS 密码并断开连接？机载任务将继续运行。'))run('forget');
 };
 el('refresh').onclick=()=>run('sync');
 el('btnRefreshMaps').addEventListener('click',()=>{ if(online && !active())run('sync') });
@@ -456,7 +478,7 @@ el('start').onclick=()=>{
   if(replay){
     if(confirm('确认当前没有导航任务，使用 '+el('bag').value+' 重建 '+name+'.pcd？'))
       run('rebuild',{name,bag:el('bag').value});
-  }else if(confirm('在机器狗上录制 '+name+'？请确认无导航任务，并保持静止等待 BIEVR 就绪。'))
+  }else if(confirm('在机器狗上录制 '+name+'？请确认无导航任务，保持静止至少 3 秒，等 BIEVR 就绪再移动。'))
     run('start',{name});
 };
 el('stop').onclick=()=>{

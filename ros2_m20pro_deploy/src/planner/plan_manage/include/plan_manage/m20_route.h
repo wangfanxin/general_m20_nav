@@ -3,10 +3,39 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <vector>
 
 namespace scan_planner
 {
+// Elevation alone accumulates even on an arbitrarily gentle ramp. Use a
+// horizontal window about one chassis long, including partial landings.
+class GradeWindow
+{
+  std::deque<Eigen::Vector3d> samples_;
+  double distance_{0.};
+public:
+  bool add(const Eigen::Vector3d& p)
+  {
+    if (!samples_.empty()) distance_ += (p-samples_.back()).head<2>().norm();
+    samples_.push_back(p);
+    while (distance_ > .90 && samples_.size() > 1)
+    {
+      const double first = (samples_[1]-samples_[0]).head<2>().norm();
+      if (first > distance_-.90)
+      {
+        samples_[0] += ((distance_-.90)/first)*(samples_[1]-samples_[0]);
+        distance_ = .90;
+        break;
+      }
+      distance_ -= first;
+      samples_.pop_front();
+    }
+    const double dz = std::abs(p.z()-samples_.front().z());
+    return dz >= .09 && dz >= (.145/.90)*distance_;
+  }
+};
+
 struct ClimbProfile
 {
   double start, finish, peak, acc, up, down, duration, distance;
@@ -181,6 +210,16 @@ public:
     return end - progress_;
   }
 
+  bool localGrade(double begin, double end) const
+  {
+    if (flat_mode_) return false;
+    GradeWindow grade;
+    grade.add(at(begin));
+    for (size_t i=segment(begin)+1; i<arc_.size() && arc_[i]<end; ++i)
+      if (grade.add(points_[i])) return true;
+    return grade.add(at(end));
+  }
+
   // A target position and tangent alone need not describe the intervening
   // bend. Keep the ordered geometry when the live map allows it.
   bool flatBend(double length, double window) const
@@ -189,23 +228,15 @@ public:
     const double s1 = std::min(arc_.back(), progress_ + length + window);
     const Point origin = at(s0);
     const Point d = at(s1) - origin;
-    if ((flat_mode_ ? d.head<2>().norm() : d.norm()) < 0.6 || (!flat_mode_ && std::abs(d.z()) > 0.05))
+    if (d.head<2>().norm() < 0.6 || localGrade(s0, s1))
       return false;
     double deviation = 0.;
     for (size_t i = segment(s0) + 1; i < arc_.size() && arc_[i] < s1; ++i)
     {
       const Point offset = points_[i] - origin;
-      if (!flat_mode_ && std::abs(offset.z()) > 0.05) return false;
-      if (flat_mode_)
-      {
-        const Eigen::Vector2d d2 = d.head<2>();
-        const Eigen::Vector2d o2 = offset.head<2>();
-        deviation = std::max(deviation, (o2 - d2 * o2.dot(d2) / std::max(1e-9, d2.squaredNorm())).norm());
-      }
-      else
-      {
-        deviation = std::max(deviation, (offset - d * offset.dot(d) / d.squaredNorm()).norm());
-      }
+      const Eigen::Vector2d d2 = d.head<2>();
+      const Eigen::Vector2d o2 = offset.head<2>();
+      deviation = std::max(deviation, (o2 - d2 * o2.dot(d2) / d2.squaredNorm()).norm());
     }
     return deviation > 0.075;
   }
@@ -221,7 +252,7 @@ public:
     const double begin = std::max(0., progress_ - .5);
     const double end = std::min(arc_.back(), progress_ + length + .5);
     const double rise = at(end).z() - at(begin).z();
-    if (std::abs(rise) < .08) return false;
+    if (std::abs(rise) < .08 || !localGrade(begin, end)) return false;
     Point a = at(begin);
     for (size_t i = segment(begin) + 1; i < arc_.size(); ++i)
     {

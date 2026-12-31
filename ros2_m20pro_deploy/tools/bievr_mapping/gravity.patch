@@ -1,0 +1,64 @@
+--- a/include/bievr_lio/ls_optimizer.h
++++ b/include/bievr_lio/ls_optimizer.h
+@@ -13,6 +13,10 @@
+ using Row6 = Eigen::Matrix<double, 1, 6, Eigen::RowMajor>;
+
+ struct RegistrationConfig {
++  // Unit vertical in the IMU frame at the last point of this scan.
++  V3 m20_up = V3::UnitZ();
++  double m20_tilt_weight = 0.;
++
+   double lm_init_lambda_factor = 1e-9;
+   double rotation_epsilon = 1e-4;
+   double transformation_epsilon = 1e-5;
+--- a/include/bievr_lio/pipeline.h
++++ b/include/bievr_lio/pipeline.h
+@@ -41,6 +41,12 @@
+
+   explicit Pipeline(const Config& config);
+   virtual ~Pipeline() = default;
++
++  // Called before synchronous dispatch. This measurement contains no yaw.
++  void setVertical(const V3& up, double weight) {
++    config_.registration.m20_up = up;
++    config_.registration.m20_tilt_weight = weight;
++  }
+
+   void processFrame(const std::vector<ImuMeasurement>& imu_data,
+                     const StampedIntensityPointcloud& pointcloud);
+--- a/src/ls_optimizer.cpp
++++ b/src/ls_optimizer.cpp
+@@ -131,6 +131,19 @@
+     num_effective_points_ = total.count;
+   }
+
++  // Right increments: d(R^T z)/d(w) = [R^T z]x. Include the same cost
++  // for LM trial steps. No constraint on translation or world yaw.
++  const double weight = config_.m20_tilt_weight;
++  if (weight > 0.) {
++    const V3 predicted = T_W_L.linear().transpose() * V3::UnitZ();
++    const V3 residual = predicted - config_.m20_up;
++    total.error_sum += .5 * weight * residual.squaredNorm();
++    if (compute_jacobians) {
++      const M3 J = skew(predicted);
++      H->topLeftCorner<3, 3>().noalias() += weight * J.transpose() * J;
++      b->head<3>().noalias() += weight * J.transpose() * residual;
++    }
++  }
+   return total.error_sum;
+ }
+
+--- a/src/pipeline.cpp
++++ b/src/pipeline.cpp
+@@ -333,6 +333,11 @@
+   problem.AddResidualBlock(prior_cost_function, loss_function, gravity_dir_.data());
+   ceres::Manifold* gravity_manifold = new ceres::SphereManifold<3>();
+   problem.SetManifold(gravity_dir_.data(), gravity_manifold);
++  // Gravity defines world Z after static initialization. Do not let the
++  // inertial window rotate it to follow a drifting LiDAR map.
++  if (config_.registration.m20_tilt_weight > 0.) {
++    problem.SetParameterBlockConstant(gravity_dir_.data());
++  }
+
+   ceres::Solver::Summary summary;
+   ceres::Solve(options, &problem, &summary);

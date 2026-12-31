@@ -456,66 +456,16 @@ def test_map_editor_layers_ground_z_astar_and_cross_floor():
     assert near_wall["clearance_m"] < 0.35
     assert any("离墙" in w for w in near_wall["warnings"])
 
-    # 3. Same-floor 2D A* routes around interior wall (x=4, y<=1) through open doorway (y>1)
-    res_same = MAP_EDITOR.plan_mode3_goal_route(
-        cloud,
-        start_ground=(1.0, -1.0, -0.45),
-        goal_xy=(7.0, -1.0),
-        goal_z_min=-0.8,
-        goal_z_max=1.1,
-        use_astar=True,
-    )
-    assert res_same["ok"] is True
-    assert res_same["route_kind"] == "same_floor_astar"
-    wps = res_same["waypoints"]
-    assert len(wps) >= 4
-    # Must pass above y > 1.0 around x ~ 4.0 to clear the wall
-    assert max(p[1] for p in wps) > 1.15
-    assert res_same["validation"]["passed"] is True
-
-    # 4. Cross-floor goal without stair skeleton fails cleanly with actionable error
-    res_no_skel = MAP_EDITOR.plan_mode3_goal_route(
-        cloud,
-        start_ground=(1.0, 0.0, -0.45),
-        goal_xy=(6.0, 0.0),
-        goal_z_min=2.2,
-        goal_z_max=4.0,
-        stair_skeleton=[],
-    )
-    assert res_no_skel["ok"] is False
-    assert "楼梯" in res_no_skel["error"]
-
-    # 5. Cross-floor goal WITH stair skeleton stitches 1F -> stairs -> 2F (and reverses for 2F -> 1F)
-    stair_skel = [
-        (2.0, 2.0, -0.45),
-        (3.5, 2.0, 0.55),
-        (5.0, 2.0, 1.55),
-        (6.5, 2.0, 2.55),
-    ]
-    res_up = MAP_EDITOR.plan_mode3_goal_route(
-        cloud,
-        start_ground=(1.0, 2.0, -0.45),
-        goal_xy=(7.5, 0.0),
-        goal_z_min=2.2,
-        goal_z_max=4.0,
-        stair_skeleton=stair_skel,
-    )
-    assert res_up["ok"] is True
-    assert res_up["route_kind"] == "cross_floor_stair_astar"
-    assert res_up["waypoints"][0][2] == pytest.approx(-0.45, abs=0.05)
-    assert res_up["waypoints"][-1][2] == pytest.approx(2.55, abs=0.05)
-
-    res_down = MAP_EDITOR.plan_mode3_goal_route(
-        cloud,
-        start_ground=(7.5, 0.0, 2.55),
-        goal_xy=(1.0, 2.0),
-        goal_z_min=-0.8,
-        goal_z_max=1.1,
-        stair_skeleton=stair_skel,
-    )
-    assert res_down["ok"] is True
-    assert res_down["waypoints"][0][2] == pytest.approx(2.55, abs=0.05)
-    assert res_down["waypoints"][-1][2] == pytest.approx(-0.45, abs=0.05)
+    cache = MAP_EDITOR.PlanningCache(cloud)
+    start, goal = (1., -1., -.45), (7., -1., -.45)
+    route = MAP_EDITOR.plan_pct(cache, [start, goal])["waypoints"]
+    assert max(y for x,y,z in route) > 1.
+    assert not MAP_EDITOR.execution_route_error(cache, route)
+    # No skeleton or inferred storey is allowed to bridge two disjoint sheets.
+    with pytest.raises(ValueError):
+        MAP_EDITOR.plan_pct(cache, [start, (1., -1., 2.55)])
+    with pytest.raises(ValueError):
+        MAP_EDITOR.plan_pct(cache, [start, (1., -1.)])
 
 
 def test_map_editor_offline_http_api_roundtrip(tmp_path):
@@ -563,9 +513,9 @@ def test_map_editor_offline_http_api_roundtrip(tmp_path):
         assert st["num_points"] == len(pts)
 
         req_plan = urllib.request.Request(
-            f"{base}/api/plan_goal",
+            f"{base}/api/plan_pct",
             data=json.dumps(
-                {"goal_x": 3.2, "goal_y": 0.4, "start_xyz": [0.4, 0.0, -0.45], "z_min": -0.8, "z_max": 1.0}
+                {"points": [[0.4, 0.0, -0.45], [3.2, .4, -.45]]}
             ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
@@ -594,16 +544,16 @@ def test_map_editor_offline_http_api_roundtrip(tmp_path):
 # ------------------------------------------------------------------------------
 # Multi-floor splitting, stairwell bounding zone & 3D voxelized-inflation A* tests
 # ------------------------------------------------------------------------------
-def _build_synthetic_stairwell_cloud():
+def _build_synthetic_stairwell_cloud(overhang=False):
     """Construct a clean 2-floor building with a U-turn concrete stairwell + walls + central divider."""
     import numpy as np
 
     pts = []
-    # 1F floor at z = 0.0: x in [-2.0, 1.5], y in [-1.0, 2.6]
-    xs, ys = np.meshgrid(np.arange(-2.0, 1.55, 0.12), np.arange(-1.0, 2.65, 0.12))
+    # 1F floor at z = 0.0: ends at the start of the ramp unless testing a 25 cm overhang
+    xs, ys = np.meshgrid(np.arange(-2.0, 1.55 if overhang else 1.02, 0.12), np.arange(-1.0, 2.65, 0.12))
     pts.append(np.column_stack((xs.ravel(), ys.ravel(), np.zeros(xs.size))))
 
-    # 2F floor at z = 3.0: x in [-2.0, 1.5], y in [-1.0, 2.6]
+    # 2F floor at z = 3.0: ends at the start of the ramp unless testing a 25 cm overhang
     pts.append(np.column_stack((xs.ravel(), ys.ravel(), np.full(xs.size, 3.0))))
 
     # 2F ceiling at z = 6.2 (must be rejected as ceiling by floor detector!)
@@ -639,14 +589,13 @@ def _build_synthetic_stairwell_cloud():
     return np.vstack(pts).astype(np.float32)
 
 
-def test_stairwell_floor_detection_inflation_and_3d_voxel_astar():
-    design = STAIR_PLANNER.build_inflation_design_summary(1.35)
-    assert design["robot_length_m"] == pytest.approx(0.820)
-    assert design["robot_width_max_m"] == pytest.approx(0.506)
-    assert design["inflate_hard_m"] == pytest.approx(0.30)
-    assert design["inflate_soft_m"] == pytest.approx(0.58)
-    assert design["ref_height_m"] == pytest.approx(0.50)
+def test_pct_cannot_jump_to_overhanging_slab():
+    cloud = _build_synthetic_stairwell_cloud(overhang=True)
+    with pytest.raises(ValueError):
+        MAP_EDITOR.plan_pct(MAP_EDITOR.PlanningCache(cloud), [(-.6,0.,0.),(-.6,1.6,3.)])
 
+
+def test_pct_connected_stairs_with_no_floor_input():
     cloud = _build_synthetic_stairwell_cloud()
     floors, stories, _landings = STAIR_PLANNER.detect_floors_and_heights(cloud)
     assert len(floors) == 2
@@ -655,71 +604,17 @@ def test_stairwell_floor_detection_inflation_and_3d_voxel_astar():
     assert len(stories) == 1
     assert stories[0]["delta_h_m"] == pytest.approx(3.0, abs=0.15)
 
-    zone = {
-        "id": "stair_1_2",
-        "name": "楼梯间 1F→2F",
-        "from_floor": "floor_1",
-        "to_floor": "floor_2",
-        "x_min": 0.8,
-        "x_max": 5.7,
-        "y_min": -0.7,
-        "y_max": 2.3,
-        "z_min": -0.2,
-        "z_max": 3.3,
-        "entry_lower": [1.0, 0.05, 0.0],
-        "entry_upper": [1.0, 1.55, 3.0],
-        "ref_height_m": 0.50,
-        "voxel_size_m": 0.15,
-        "inflate_hard_m": 0.30,
-        "inflate_soft_m": 0.58,
-    }
-
-    res_up = STAIR_PLANNER.plan_stairwell_3d_voxel_astar(
-        cloud,
-        start_ground=zone["entry_lower"],
-        goal_ground=zone["entry_upper"],
-        zone_bounds=zone,
-    )
-    assert res_up["ok"] is True, res_up.get("error")
-    assert res_up["metrics"]["z_reversals"] == 0
-    assert res_up["metrics"]["interior_min_clearance_m"] >= 0.30
-    # Must go around the central divider (x > 4.0 on the landing at z ~ 1.5)
-    assert max(p[0] for p in res_up["ground_waypoints"]) > 4.1
-    # CoM trajectory must be offset by ref_height = 0.50 m
-    for g_pt, c_pt in zip(res_up["ground_waypoints"], res_up["com_waypoints"]):
-        assert c_pt[2] - g_pt[2] == pytest.approx(0.50, abs=1e-3)
-
-    # Full multi-floor Mode 3 route stitching: 1F point1 -> stair1 -> [3D A*] -> stair2 -> 2F point2
-    res_full = MAP_EDITOR.plan_mode3_goal_route(
-        cloud,
-        start_ground=(-1.2, 0.05, 0.0),
-        goal_xy=(-1.2, 1.55),
-        goal_z_min=2.65,
-        goal_z_max=4.55,
-        floors=floors,
-        stairwell_zones=[zone],
-        flat_lock_goal_z=3.0,
-    )
-    assert res_full["ok"] is True, res_full.get("error")
-    assert res_full["route_kind"] == "multifloor_auto_stairwell_astar"
-    assert res_full["waypoints"][0][2] == pytest.approx(0.0, abs=0.05)
-    assert res_full["waypoints"][-1][2] == pytest.approx(3.0, abs=0.05)
-
-    # Multi-floor user floor paths stitching: 1F multi-point path + 2F multi-point path
-    res_conn = MAP_EDITOR.plan_multifloor_connected_route(
-        cloud,
-        floor_paths=[
-            {"floor_id": "floor_1", "points": [[-1.4, -0.2, 0.0], [-0.4, 0.05, 0.0]]},
-            {"floor_id": "floor_2", "points": [[-0.2, 1.55, 3.0], [-1.4, 1.55, 3.0]]},
-        ],
-        floors=floors,
-        stairwell_zones=[zone],
-    )
-    assert res_conn["ok"] is True, res_conn.get("error")
-    assert res_conn["route_kind"] == "multifloor_connected_floor_paths"
-    assert res_conn["waypoints"][0][2] == pytest.approx(0.0, abs=0.05)
-    assert res_conn["waypoints"][-1][2] == pytest.approx(3.0, abs=0.05)
-    assert len(res_conn["waypoints"]) >= 8
+    cache = MAP_EDITOR.PlanningCache(cloud)
+    a, b = (-.6, 0., 0.), (-.6, 1.6, 3.)
+    for clicks in ([a, b], [b, a], [a, b, a]):
+        out = MAP_EDITOR.plan_pct(cache, clicks)
+        assert out["ok"] and out["validation"]["passed"]
+        path = out["waypoints"]
+        assert not MAP_EDITOR.execution_route_error(cache, path)
+        assert max(x for x, y, z in path) > 4.
+        assert all(any(math.dist(p,q) < .001 for p in path) for q in clicks)
+        assert out["validation"]["stats"]["gait_sections"] == 2*(len(clicks)-1)
+        assert out["com_waypoints"][0][2] == pytest.approx(clicks[0][2]+.50)
 
 
 def test_bridge_stairwell_zone_adaptive_profile_and_gait_switch():
@@ -778,33 +673,19 @@ def test_bridge_stairwell_zone_adaptive_profile_and_gait_switch():
     assert sm.step(1.4, motion_state=17, active_gait=BRIDGE.GAIT_AGILE_STAIR, is_stationary=True) == (None, True)
 
 
-def test_bridge_load_stairwell_zones_file_and_field_diag_gates(tmp_path):
-    import json
-
-    zfile = tmp_path / "demo.stairwell_zones.json"
-    zfile.write_text(
-        json.dumps(
-            {
-                "stairwell_zones": [
-                    {
-                        "id": "stair_1_2",
-                        "name": "楼梯间 1F→2F",
-                        "x_min": 3.5,
-                        "x_max": 7.5,
-                        "y_min": -10.5,
-                        "y_max": -2.8,
-                        "z_min": -0.74,
-                        "z_max": 4.98,
-                    }
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
-    loaded = BRIDGE.load_stairwell_zones_file(str(zfile))
-    assert len(loaded) == 1
-    assert loaded[0]["id"] == "stair_1_2"
-    assert BRIDGE.load_stairwell_zones_file(str(tmp_path / "missing.json")) == []
+def test_bridge_profile_preview_and_field_diag_gates():
+    bridge = object.__new__(BRIDGE.TwistToNavCmdBridge)
+    bridge.map_frame, bridge.stair_body_height = "world", .5
+    bridge.zone_adaptive_mode = True
+    bridge.stairwell_zones = ["active"]
+    route = [(0.,0.,0.), (2.,0.,1.), (3.,0.,1.)]
+    msg = types.SimpleNamespace(data=json.dumps(dict(frame_id="world", points=route)))
+    bridge._profile_callback(msg)
+    assert bridge.pct_profile_id == MAP_EDITOR.profile_id(route, MAP_EDITOR.gait_zones(route,.5), .5)
+    assert bridge.stairwell_zones == ["active"]
+    bridge.zone_adaptive_mode = False
+    bridge._profile_callback(msg)
+    assert not bridge.pct_profile_id
 
     # Chassis pre-flight gate checks
     ok, reasons = FIELD_DIAG.evaluate_chassis_gate(motion_info_count=10, motion_state=17, hard_estop=False)
@@ -1058,6 +939,31 @@ ZERO = (0., 0., 0.)
 FORWARD = (0.55, 0., 0.)
 
 
+def test_bridge_matches_cloud_before_odom_without_skipping_a_control_cycle():
+    ns = types.SimpleNamespace
+    b = object.__new__(BRIDGE.TwistToNavCmdBridge)
+    b.guard = GUARD.CollisionGuard()
+    b.pending_cloud = None
+    b.get_clock = lambda: ns(now=lambda: ns(nanoseconds=2_100_000_000))
+    msg = ns(header=ns(frame_id="base_link", stamp=ns(sec=2,nanosec=0)), width=1,height=1,
+             point_step=12,is_bigendian=False,
+             fields=[ns(name=n,offset=i*4,datatype=7) for i,n in enumerate("xyz")],
+             data=np.array([[.65,0.,.20]],dtype="<f4").tobytes())
+    b.guard.update_pose(ZERO,0.,(0.,0.,0.,1.),1.9)
+    b._cloud_callback(msg)
+    assert b.pending_cloud is not None
+    b.guard.update_pose(ZERO,0.,(0.,0.,0.,1.),2.)
+    b._flush_cloud()
+    assert b.guard.cloud_synced and len(b.guard.frames)==1
+    # No matching odometry by the next tick must retain full protection.
+    msg.header.stamp.nanosec = 100_000_000
+    b._cloud_callback(msg)
+    b._flush_cloud()
+    b.guard.flat_confirmed, b.guard.flat_top = True, .16
+    assert not b.guard.cloud_synced and len(b.guard.frames)==2
+    assert b.guard.check(BRIDGE.time.monotonic(),FORWARD,ZERO)=="obstacle"
+
+
 def test_guard_packed_cloud():
     msg = types.SimpleNamespace(
         header=types.SimpleNamespace(frame_id="base_link"), width=2, height=1,
@@ -1121,31 +1027,47 @@ def test_single_return_survives_four_seconds_at_different_cloud_rates(rate, hit)
     assert len(g.frames) <= 4*rate
 
 
-def test_exact_distance_field_and_grid_cache():
-    mask = np.random.default_rng(9).random((19, 31)) < 0.05
-    y, x = np.indices(mask.shape)
-    expected = np.minimum.reduce([np.hypot(y-i, x-j) for i, j in np.argwhere(mask)])
-    actual = STAIR_PLANNER.compute_2d_distance_field(mask, 0.11, max_dist_m=0.63)
-    np.testing.assert_allclose(actual, np.minimum(0.11 * expected, 0.63), atol=1e-6)
-    cache = MAP_EDITOR.PlanningCache(np.column_stack((x.ravel(), y.ravel(), x.ravel()*0)))
-    grid = cache.grid(0., 0.1, 0.35, None)
-    assert grid is cache.grid(0., 0.1, 0.35, None)
-    assert grid is not cache.grid(0., 0.1, 0.40, None)
+def test_pct_cache_and_track_filter():
+    cloud = _build_synthetic_two_floor_cloud()
+    cache = MAP_EDITOR.PlanningCache(cloud)
+    t = cache.pct()
+    assert cache.pct() is t
+    assert len(t.surfaces(1., 0.)) == 2
+    assert len(t.surfaces(1., 0., surveyed=True)) == 1
+    assert t.surfaces(1., 0., surveyed=True)[0][2] == pytest.approx(-.45)
+    assert not t.surfaces(-1., 0.)
+    assert not t.surfaces(4., -1., surveyed=True)
+    for goal in ((np.nan, 0., -.45), (1., 0., 1.2), (0., 0., math.inf)):
+        with pytest.raises(ValueError):
+            t.plan([(1., 0., -.45), goal])
 
 
-def test_astar_checks_actual_endpoints_and_preserves_short_turns():
-    mask = np.zeros((5, 5), dtype=bool)
-    mask[0, 1] = True
-    grid = dict(x_min=0., y_min=0., resolution=1., width=5, height=5,
-                inflated=mask, near_wall=mask)
-    assert not MAP_EDITOR._line_of_sight_free(grid, (0.9, 0.1), (1.8, 2.1))
-    assert not MAP_EDITOR._line_of_sight_free(grid, (0.5, 0.5), (1.5, 1.5))
-    path, err = MAP_EDITOR.plan_2d_astar_path(grid, (0.9, 0.1), (1.8, 2.1))
-    assert not err and all(MAP_EDITOR._line_of_sight_free(grid, a, b) for a, b in zip(path, path[1:]))
-    assert MAP_EDITOR.plan_2d_astar_path(grid, (0.5, 0.5), (1.5, 0.5))[1]
-    turn = [ZERO, (0.20, 0., 0.), (0.20, 0.8, 0.)]
-    assert MAP_EDITOR._deduplicate_3d_waypoints(turn) == turn
-    assert MAP_EDITOR._smooth_flat_waypoints_z(turn + [(0.20, 1., 0.4)])[-1][-1] == 0.4
+def test_track_audit_reports_disconnection_without_carving_a_path():
+    x,y = np.mgrid[-1:6:.06,-1:1:.06]
+    floor = np.c_[x.ravel(),y.ravel(),np.full(x.size,-.5)]
+    wall = np.array([[2., y, .0] for y in np.arange(-1.,1.,.06)])
+    track = np.array([[0.,0.,0.],[2.,0.,0.],[4.,0.,0.]])
+    clear = MAP_EDITOR.PlanningCache(floor,track).track_coverage()
+    assert clear["covered"] == clear["samples"] and not clear["gaps"]
+    cache = MAP_EDITOR.PlanningCache(np.vstack((floor,wall)).astype("f"),track)
+    before = cache.pct().raw
+    report = cache.track_coverage()
+    assert report["components"]==2 and report["with_body_hits"]>0
+    assert report["gaps"][0]["ground"][0]==pytest.approx(2., abs=.13)
+    assert cache.track_coverage() is report and before == cache.pct().raw
+    with pytest.raises(ValueError,match="连通区域"):
+        cache.pct().plan([(0.,0.,-.5),(4.,0.,-.5)])
+    with pytest.raises(ValueError,match="录制轨迹"):
+        MAP_EDITOR.PlanningCache(floor).track_coverage()
+
+
+def test_pct_cannot_cut_diagonally_through_obstacles():
+    x, y = np.mgrid[-2:2:.05, -2:2:.05]
+    flat = np.c_[x.ravel(), y.ravel(), np.zeros(x.size)]
+    walls = np.array([[0., y, .5] for y in np.arange(-2.,2.,.06)])
+    with pytest.raises(ValueError):
+        MAP_EDITOR.plan_pct(MAP_EDITOR.PlanningCache(np.vstack([flat,walls])),
+                            [(-.8,-.8,0.),(.8,.8,0.)])
 
 
 def test_http_no_bypass_for_imported_path(tmp_path):
@@ -1153,7 +1075,8 @@ def test_http_no_bypass_for_imported_path(tmp_path):
     status = dict(guard_reason="", motion_state=17, dryrun=False)
     fake = types.SimpleNamespace(
         publish_path=lambda wps, **kw: sent.append(wps) or 1,
-        publish_stairwell_zones=lambda zones, **kw: 1,
+        confirm_profile=lambda wps,zones,bh: not status.update(
+            pct_profile_id=MAP_EDITOR.profile_id(wps,zones,bh)),
         get_live_state=lambda: dict(robot_pose=dict(x=0., y=0., z=0.5), odom_alive=True,
                                     bridge_alive=True, planner_subscribers=1, bridge_status=status))
     app = MAP_EDITOR.EditorAppState(maps_dir=str(tmp_path), routes_dir=str(tmp_path))
@@ -1335,16 +1258,13 @@ def test_bridge_requires_fresh_path_spline_and_command_after_stop():
     assert bridge.estop_wait_new_path
 
 
-def test_grid_rounding_is_checked_and_preserves_endpoints():
-    blocked = np.zeros((60, 60), dtype=bool)
-    grid = dict(width=60, height=60, x_min=0., y_min=0., resolution=.05, inflated=blocked)
-    legs = [(.1, .525), (2.025, .525), (2.025, 2.525)]
-    path = MAP_EDITOR._round_grid_turns(grid, legs)
-    assert path[0] == legs[0] and path[-1] == legs[-1] and len(path) == 5
-    assert sum(math.dist(a, b) for a, b in zip(path, path[1:])) < 3.925
-    blocked[11:, :40] = True
-    path = MAP_EDITOR._round_grid_turns(grid, legs)
-    assert all(MAP_EDITOR._line_of_sight_free(grid, a, b) for a, b in zip(path, path[1:]))
+def test_pct_same_xy_disambiguation_and_no_teleport():
+    cache = MAP_EDITOR.PlanningCache(_build_synthetic_stairwell_cloud())
+    taps = [(0., 0., 0.), (0., 0., 3.)]
+    path = MAP_EDITOR.plan_pct(cache, taps)["waypoints"]
+    assert max(x for x, y, z in path) > 4.
+    assert MAP_EDITOR.execution_route_error(cache, taps)
+    assert MAP_EDITOR.profile_id(taps, [], .5) != MAP_EDITOR.profile_id(taps[::-1], [], .5)
 
 
 def test_previous_route_status_cannot_complete_new_route():
@@ -1358,21 +1278,70 @@ def test_previous_route_status_cannot_complete_new_route():
     assert bridge._route_status == "TRACKING"
 
 
-def test_floor_transfer_needs_matching_box_and_bridge_ack():
-    floors = [dict(id="a", z_floor=0.), dict(id="b", z_floor=3.)]
-    zones = [dict(id="ab", from_floor="a", to_floor="b", x_min=0., x_max=7.,
-                  y_min=-1., y_max=1., z_min=-.1, z_max=3.6,
-                  entry_lower=[0.,0.,0.], entry_upper=[6.,0.,3.])]
-    ack = dict(gait_zone_bounds=MAP_EDITOR.zone_bounds(zones))
-    route = [(0.,0.,0.), (3.,0.,1.5), (6.,0.,3.)]
-    for pts in (route, route[::-1]):
-        assert MAP_EDITOR.transfer_error(pts, floors[:1], [], .5, ack)
-        assert not MAP_EDITOR.transfer_error(pts, floors, zones, .5, ack)
-        assert MAP_EDITOR.transfer_error(pts, floors, zones, .5, {})
-        assert MAP_EDITOR.transfer_error(pts, floors, [], .5, ack)
-    zones[0]["x_max"] = 1.
-    assert MAP_EDITOR.transfer_error(route, floors, zones, .5, ack)
-    assert not MAP_EDITOR.transfer_error([(0.,0.,0.), (3.,0.,.4)], floors, [], .5, {})
+def test_pct_profile_detects_both_directions_and_rejects_vertical_jump():
+    path = [(0., 0., 0.), (1., 0., 0.), (4., 0., 1.5), (5., 0., 1.5)]
+    assert not MAP_EDITOR.gait_zones([(0.,0.,0.), (2.,0.,.03)],.5)
+    for route in (path,path[::-1]):
+        zones = MAP_EDITOR.gait_zones(route,.5)
+        assert len(zones) == 1
+        assert STAIR_PLANNER.find_active_stairwell_zone(2., 0., 1., zones)
+        assert not STAIR_PLANNER.find_active_stairwell_zone(2., 0., 5., zones)
+    with pytest.raises(ValueError):
+        MAP_EDITOR.gait_zones([(0.,0.,0.), (0.,0.,1.)],.5)
+
+
+def test_gait_uses_horizontal_ten_metre_relief_not_total_accumulation():
+    zones = MAP_EDITOR.gait_zones
+    for sign in (-1, 1):
+        assert not zones([(0,0,0),(10,0,.50*sign)],.5)
+        assert not zones([(0,0,0),(20,0,.8*sign)],.5)
+        assert not zones([(0,0,0),(1.5,0,.38*sign)],.5)
+        assert zones([(0,0,0),(10,0,.51*sign)],.5)
+        # The path folds in XY. The elevation change must use horizontal arc.
+        assert not zones([(0,0,0),(7,0,.28*sign),(7,7,.56*sign)],.5)
+        path = [(0.,0.,0.), (10.,0.,0.), (13.,0.,1.2*sign), (17.,0.,1.2*sign)]
+        sections = zones(path,.5)
+        assert len(sections) == 1
+        active = STAIR_PLANNER.find_active_stairwell_zone
+        assert not active(4.,0.,.5,sections)
+        assert active(9.6,0.,.5,sections)
+        assert active(11.5,0.,.5+.60*sign,sections)
+        assert not active(16.,0.,.5+1.2*sign,sections)
+    # A summit within the window is visible even when its endpoints are level.
+    assert zones([(0,0,0),(3,0,.9),(6,0,0)],.5)
+    assert not zones([(i*.1,0.,.03*(-1)**i) for i in range(100)],.5)
+
+
+def test_rough_pct_switches_without_net_rise_and_ignores_another_deck():
+    x,y = np.mgrid[-1:9:.06,-1:1:.06]
+    x,y = x.ravel(), y.ravel()
+    z = .12*(((x>2.) & (x<2.55)) | ((x>3.) & (x<3.55)))
+    pts = np.c_[x,y,z]
+    cloud = np.vstack([pts, np.c_[x,y,np.full(len(x),3.)]]).astype("f")
+    cache = MAP_EDITOR.PlanningCache(cloud)
+    path = [(float(i),0.,0.) for i in range(8)]
+    assert not MAP_EDITOR.gait_zones(path,.5)
+    zones = MAP_EDITOR.gait_zones(path,.5,cache.pct())
+    assert len(zones)==1 and zones[0]["kind"]=="rough"
+    assert not MAP_EDITOR.gait_zones([(x,y,3.) for x,y,_ in path],.5,cache.pct())
+    assert MAP_EDITOR.plan_pct(cache,[path[0],path[-1]])["validation"]["stats"]["terrain"][0]["kind"]=="rough"
+    b = object.__new__(BRIDGE.TwistToNavCmdBridge)
+    b.map_frame,b.stair_body_height,b.terrain,b.zone_adaptive_mode = "world",.5,cache.pct(),True
+    b._profile_callback(types.SimpleNamespace(data=json.dumps(dict(frame_id="world",points=path))))
+    assert b.pct_profile_id == MAP_EDITOR.profile_id(path,zones,.5)
+    def at(x, previous_id=None):
+        return BRIDGE.evaluate_zone_motion_profile((x,0.,.5), zones, (.55,.35,.55),
+            (.15,.35,.55), BRIDGE.GAIT_AGILE_FLAT, previous_id=previous_id)
+    assert at(0.)["target_gait"] == BRIDGE.GAIT_AGILE_FLAT
+    assert at(1.8)["target_gait"] == BRIDGE.GAIT_AGILE_STAIR
+    assert at(3.)["limits"][0] == .15
+    assert at(6.)["target_gait"] == BRIDGE.GAIT_AGILE_FLAT
+    near = zones[0]["x_max"]+.30
+    assert not at(near)["in_stairwell"]
+    assert at(near, zones[0]["id"])["in_stairwell"]
+    # One isolated noisy column must not trigger an entire rough section.
+    noisy = np.c_[x,y,.14*((abs(y)<.025)&(abs(x-3)<.3))]
+    assert not MAP_EDITOR.gait_zones(path,.5,MAP_EDITOR.PlanningCache(noisy).pct())
 
 
 def test_field_bridge_check_rejects_stale_blocked_and_missing_dryrun():
@@ -1410,9 +1379,11 @@ def test_narrow_floor_retry_preserves_wall_and_support_checks(monkeypatch):
     from sim_m20_passage import scene
 
     def plan(data, start, goal):
-        cache = MAP_EDITOR.PlanningCache(data)
-        return MAP_EDITOR._plan_floor_xy(cache, start, goal, -.5, (-3.3, 3.3),
-                                         .10, .35, 1., True, False, [], "test")
+        try:
+            path = MAP_EDITOR.plan_pct(MAP_EDITOR.PlanningCache(data), [start,goal])["waypoints"]
+            return [p[:2] for p in path], ""
+        except ValueError as exc:
+            return [], str(exc)
 
     for phase in (.002, .017, .032, .075):
         for kind in ("straight", "offset", "door"):
@@ -1420,8 +1391,17 @@ def test_narrow_floor_retry_preserves_wall_and_support_checks(monkeypatch):
             path, error = plan(cloud, start, (*goal, -.5))
             assert not error and path[0] == pytest.approx(start[:2]) and path[-1] == pytest.approx(goal)
     for kind in ("straight", "door"):
-        cloud, _, start, goal, _ = scene(kind, .66, .017)
+        cloud, _, start, goal, _ = scene(kind, .48, .017)
         assert plan(cloud, start, (*goal, -.5))[1]
+        # Nominal planning is narrower than the independent swept guard.
+        cloud, _, start, goal, _ = scene(kind, .60, .017)
+        result = MAP_EDITOR.plan_pct(MAP_EDITOR.PlanningCache(cloud), [start, (*goal, -.5)])
+        stats = result["validation"]["stats"]
+        assert stats["plan_half_width_m"] == .25
+        assert stats["guard_half_width_m"] == .33
+        assert stats["near_guard"] and "实时保护" in result["validation"]["warnings"][0]
+        guard = GUARD.CollisionGuard()
+        assert guard._swept(np.array([.4]), np.array([.32]), FORWARD, .1)
     cloud, _, start, goal, _ = scene("offset", 1., .017)
     # Removing floor support and closing the entire width must both veto.
     no_support = cloud[(cloud[:, 0] < 1.) | (cloud[:, 0] > 2.) | (cloud[:, 2] > -.4)]
@@ -1454,32 +1434,27 @@ def test_spline_probe_humble_and_reader_matching():
     assert not FIELD_DIAG._spline_publisher_visible(probe)
 
 
-def test_elbow_clearance_and_endpoints_in_both_editor_workflows(monkeypatch):
+def test_pct_elbow_clearance_and_endpoints(monkeypatch):
     monkeypatch.syspath_prepend(os.path.dirname(__file__))
     from sim_m20_passage import oriented_scene, plan
 
-    radii = []
     for width in (1., 1.15, 1.35):
         for right, degrees in ((False, 0), (True, 30), (False, 135), (True, 270)):
             points, _, a, b, _ = oriented_scene("corner", width, .017, degrees, right)
             route, error = plan(points, a, b)
             assert route and not error
-            out = MAP_EDITOR.plan_multifloor_connected_route(
-                points, [dict(floor_id="floor_1", points=[a, (*b, -.5)])],
-                [dict(id="floor_1", z_floor=-.5, z_min=-1., z_max=1.)], [])
-            assert out["ok"] and out["validation"]["passed"]
+            cache = MAP_EDITOR.PlanningCache(points)
+            out = MAP_EDITOR.plan_pct(cache, [a, (*b, -.5)])
+            assert out["validation"]["passed"] and not MAP_EDITOR.execution_route_error(cache, route)
             np.testing.assert_allclose(route, out["waypoints"], atol=.0002)
             np.testing.assert_allclose(route[0], a, atol=.0001)
             np.testing.assert_allclose(route[-1][:2], b, atol=.0001)
-            grid = MAP_EDITOR._local_floor_grid(MAP_EDITOR.PlanningCache(points), (-4., -4.),
-                                                (4., 4.), -.5, (-3.3, 3.3), .35)
-            assert MAP_EDITOR._metric_edges_clear(grid, route, .35)
             edges = np.diff(np.asarray(route)[:, :2], axis=0)
-            angles = np.unwrap(np.arctan2(edges[:, 1], edges[:, 0]))
-            assert np.max(np.abs(np.diff(angles))) < .25
-            if degrees == 0:
-                radii.append(2. - np.linalg.norm(edges[0]))
-    assert radii[0] < radii[1] < radii[2]
+            # All interior vertices are original PCT surface samples. No XY fillet.
+            xy = np.asarray(route)[1:-1, :2]/.12
+            np.testing.assert_allclose(xy, np.rint(xy), atol=1.e-4)
+            assert not cache.pct().supported(route)
+            assert np.max(np.linalg.norm(edges, axis=1)) <= .761
 
 
 def test_bend_does_not_override_required_points_or_close_a_blocked_leg(monkeypatch):
@@ -1488,9 +1463,7 @@ def test_bend_does_not_override_required_points_or_close_a_blocked_leg(monkeypat
 
     points, _, a, b, _ = scene("corner", 1., .017)
     pin = (1., .017, -.5)
-    result = MAP_EDITOR.plan_multifloor_connected_route(
-        points, [dict(floor_id="floor_1", points=[a, pin, (*b, -.5)])],
-        [dict(id="floor_1", z_floor=-.5, z_min=-1., z_max=1.)], [])
+    result = MAP_EDITOR.plan_pct(MAP_EDITOR.PlanningCache(points), [a,pin,(*b,-.5)])
     assert result["ok"] and any(math.dist(w, pin) < 1e-5 for w in result["waypoints"])
     wall = np.array([[x, .85, 0.] for x in np.arange(1.5, 2.51, .025)])
     assert plan(np.vstack([points, wall]), a, b)[1]
@@ -1520,9 +1493,11 @@ def test_editor_follows_oblique_turns_in_both_directions(monkeypatch):
             path, error = plan(np.vstack(cloud).astype(np.float32), (-2., 0., -.5), tuple(2.*v))
             assert path and not error, (angle, sign, error)
             edges = np.diff(np.asarray(path)[:, :2], axis=0)
-            headings = np.unwrap(np.arctan2(edges[:, 1], edges[:, 0]))
-            assert abs(headings[0]) < .01 and abs(headings[-1] - theta) < .01
-            assert np.max(np.abs(np.diff(headings))) < math.radians(16)
+            cache = MAP_EDITOR.PlanningCache(np.vstack(cloud))
+            assert not MAP_EDITOR.execution_route_error(cache, path)
+            assert not cache.pct().supported(path)
+            assert np.max(np.linalg.norm(edges, axis=1)) <= .761
+            np.testing.assert_allclose(path[-1][:2], 2.*v, atol=.0001)
 
 
 def test_coupled_turns_keep_endpoints_and_avoid_the_divider(monkeypatch):
@@ -1539,10 +1514,18 @@ def test_coupled_turns_keep_endpoints_and_avoid_the_divider(monkeypatch):
         np.testing.assert_allclose(path[-1][:2], end, atol=.0001)
         c, s = math.cos(yaw), math.sin(yaw)
         xy = np.asarray(path)[:, :2] @ [[c, -s], [s, c]]
-        edges = np.diff(xy, axis=0)
+        assert not MAP_EDITOR.PlanningCache(points).pct().supported(path)
+        # Sweep the full guard rectangle over the SCAN rounded centerline.
+        # An individual 12 cm grid hop does not prescribe chassis yaw.
+        arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]
+        t = np.linspace(0., arc[-1], math.ceil(arc[-1]/.04)+1)
+        window = np.minimum(np.minimum(t, .49), arc[-1]-t)
+        u = t[:, None] + window[:, None]*np.linspace(-1., 1., 17)
+        line = np.stack([np.interp(u, arc, q) for q in xy.T], axis=-1).mean(axis=1)
+        edges = np.gradient(line, axis=0)
         headings = np.unwrap(np.arctan2(edges[:, 1], edges[:, 0]))
         assert np.max(np.abs(np.diff(headings))) < .27
-        for a, b, theta in zip(xy, xy[1:], headings):
+        for a, b, theta in zip(line, line[1:], headings):
             assert min(separation(x, y, theta, wall) for x, y in np.linspace(a, b, 8)
                        for wall in walls) > 0.
 
@@ -1558,7 +1541,7 @@ def test_return_bend_cannot_bridge_a_wall_or_unsupported_floor(monkeypatch):
     assert plan(points[~hole], a, b)[1]
 
 
-def test_landing_is_centered_and_grade_monotone_in_both_directions(monkeypatch):
+def test_landing_has_turn_clearance_and_grade_monotone_in_both_directions(monkeypatch):
     monkeypatch.syspath_prepend(os.path.dirname(__file__))
     from sim_m20_landing import route_for, stair_scene
 
@@ -1569,7 +1552,9 @@ def test_landing_is_centered_and_grade_monotone_in_both_directions(monkeypatch):
             assert route and not err
             x, y, z = np.asarray(route).T
             assert np.all(np.diff(z) * (-1 if down else 1) >= -1e-5)
-            assert x.max() == pytest.approx(4.+depth/2, abs=.04)
+            # PCT minimizes cost, so a deep landing need not be traversed
+            # to its exact midpoint. Keep clearance to the divider and end wall.
+            assert 4.45 <= x.max() <= 4.+depth-.45
             between = (y > .10) & (y < 1.50)
             assert between.any() and np.all(x[between] > 4.)
             assert np.allclose(z[between], 1.5, atol=.03)
@@ -1696,3 +1681,149 @@ def test_stair_unmapped_objects_survive_matching_and_memory(tread_scene, hit):
     stair_scan(g, points, 5.)
     assert g.check(5., (.15, 0., 0.), (.70, 0., 0.), True) == "obstacle"
     assert g.check(5.01, (.70, 0., 0.), ZERO, True) == ""
+
+def test_pct_persistent_cache_identity_and_corruption(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    cloud = _build_synthetic_two_floor_cloud()
+    first = MAP_EDITOR.PlanningCache(cloud).pct()
+    assert not first.cache_hit
+    files = list(tmp_path.rglob("*.pct"))
+    assert len(files) == 1
+    second = MAP_EDITOR.PlanningCache(cloud.copy()).pct()
+    assert second.cache_hit and first.raw == second.raw
+    files[0].write_bytes(b"interrupted")
+    assert not MAP_EDITOR.PlanningCache(cloud).pct().cache_hit
+    assert not MAP_EDITOR.PlanningCache(cloud[:-1]).pct().cache_hit
+
+
+def _passage(roof_z, half_width=3., slope=0.):
+    x,y = np.mgrid[-3:3.01:.06,-2:2.01:.06]
+    floor = np.c_[x.ravel(),y.ravel(),(slope*x-.5).ravel()]
+    lintel = floor[(abs(floor[:,0]) < .8) & (abs(floor[:,1]) < half_width)].copy()
+    lintel[:,2] += roof_z
+    return np.vstack([floor,lintel]).astype("f")
+
+
+@pytest.mark.parametrize("gap", [.40, .57, .65, .66, .70, .81])
+def test_pct_flat_roof_requires_full_envelope(gap):
+    cache = MAP_EDITOR.PlanningCache(_passage(gap), envelope=MAP_EDITOR.DESKTOP)
+    taps = [(-2.,0.,-.5),(2.,0.,-.5)]
+    if gap <= .65:
+        with pytest.raises(ValueError):
+            MAP_EDITOR.plan_pct(cache, taps)
+        return
+    route = MAP_EDITOR.plan_pct(cache,taps)
+    assert route["validation"]["stats"]["roof_min_m"] == pytest.approx(gap)
+    assert np.allclose(np.asarray(route["com_waypoints"])[:,2],0.)
+    assert np.allclose(np.asarray(route["waypoints"])[:,2],-.50)
+
+
+def test_pct_headroom_soft_cost_and_no_profile_leak(tmp_path, monkeypatch):
+    from m20_pct import UNCALIBRATED
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    taps = [(-2.,0.,-.5),(2.,0.,-.5)]
+    cloud = _passage(.70)
+    sim = MAP_EDITOR.PlanningCache(cloud,envelope=MAP_EDITOR.DESKTOP)
+    path = MAP_EDITOR.plan_pct(sim,taps)["waypoints"]
+    unverified = MAP_EDITOR.PlanningCache(cloud,envelope=UNCALIBRATED)
+    assert not unverified.pct().cache_hit
+    with pytest.raises(ValueError):
+        MAP_EDITOR.plan_pct(unverified,taps)
+    assert MAP_EDITOR.execution_route_error(unverified,path)
+    side = MAP_EDITOR.PlanningCache(_passage(.68,.60),envelope=MAP_EDITOR.DESKTOP)
+    detour = MAP_EDITOR.plan_pct(side,taps)["waypoints"]
+    assert max(abs(q[1]) for q in detour) > .60
+    grade = MAP_EDITOR.PlanningCache(_passage(.70,slope=.20),envelope=MAP_EDITOR.DESKTOP)
+    assert MAP_EDITOR.execution_route_error(grade,[(-1.,0.,-.70),(1.,0.,-.30)])
+
+
+def test_low_lintel_on_flat_approach_to_stairs_remains_blocked():
+    x,y = np.mgrid[-1:3:.08,-1:1:.08]
+    floor = np.c_[x.ravel(),y.ravel(),np.clip(.5*x,0.,1.).ravel()]
+    cloud = np.vstack([floor,[-.32,0.,.70]]).astype("f")
+    cache = MAP_EDITOR.PlanningCache(cloud,envelope=MAP_EDITOR.DESKTOP)
+    start = [(-1.,0.,0.),(0.,0.,0.)]
+    assert not MAP_EDITOR.execution_route_error(cache,start)
+    assert "楼梯步态" in MAP_EDITOR.execution_route_error(cache,start+[(2.,0.,1.)])
+
+
+def test_pct_raw_profile_veto_survives_height_smoothing(monkeypatch):
+    cache = MAP_EDITOR.PlanningCache(_passage(.70),envelope=MAP_EDITOR.DESKTOP)
+    level = [(-1.,0.,-.50),(1.,0.,-.50)]
+    high = [(-1.,0.,-.445),(1.,0.,-.445)]
+    monkeypatch.setattr(cache.pct(), "profiles", lambda points:(high,level))
+    with pytest.raises(ValueError,match="机身通道"):
+        MAP_EDITOR.plan_pct(cache, level)
+    monkeypatch.setattr(cache.pct(), "profiles", lambda points:(level,high))
+    assert MAP_EDITOR.plan_pct(cache,level)["waypoints"] == level
+
+
+def test_pct_local_estimate_flat_ramp_and_layers():
+    x,y = np.mgrid[-3:3.01:.06,-2:2.01:.06]
+    for slope in (0., .04, .15):
+        for seed in range(5):
+            noise = np.random.default_rng(seed).normal(0,.012,x.shape)
+            ground = np.c_[x.ravel(),y.ravel(),(slope*x+noise).ravel()]
+            both = np.vstack([ground,ground+[0.,0.,3.]]).astype('f')
+            cache = MAP_EDITOR.PlanningCache(both)
+            for z in (0.,3.):
+                taps = [(-2.,0.,z-2*slope),(2.,0.,z+2*slope)]
+                before,filtered = cache.pct().profiles(taps)
+                plan = MAP_EDITOR.plan_pct(cache,taps)
+                result = plan["waypoints"]
+                # The original measured and locally filtered profiles must
+                # agree in XY. A second search can choose a new flat path.
+                assert np.allclose(np.array(before)[:,:2],np.array(filtered)[:,:2])
+                assert np.allclose(np.array(result)[[0,-1],:2],np.array(taps)[:,:2])
+                fit = plan["validation"]["stats"]["flat_search"]
+                if slope:
+                    assert fit["passes"]==1 and not fit["planes"]
+                    assert np.allclose(np.array(before)[:,:2],np.array(result)[:,:2])
+                else:
+                    assert 2<=fit["passes"]<=3 and len(fit["planes"])==1
+                    assert np.allclose(np.array(result)[:,1],0.)
+                assert np.max(abs(np.array(filtered)[:,2]-np.array(before)[:,2])) < .061
+                assert abs(result[-1][2]-result[0][2]-4*slope) < .04
+                if slope == 0.:
+                    assert np.std(np.array(result)[:,2]) < .008
+                    assert not MAP_EDITOR.gait_zones(result,.50)
+
+
+def test_m20_envelope_requires_local_verification(tmp_path,monkeypatch):
+    from m20_pct import machine_envelope, UNCALIBRATED
+    config = tmp_path/"walking.json"
+    monkeypatch.setenv("M20_CLEARANCE_FILE", str(config))
+    measured = dict(verified_walking=True, peak_height_m=.60, peak_above_base_m=.12, margin_m=.08)
+    try:
+        machine_envelope.cache_clear()
+        config.write_text(json.dumps(measured))
+        profile = machine_envelope()
+        assert profile.minimum == .70 and profile.above_base == pytest.approx(.20)
+        assert profile.source == "measured"
+        for bad in (dict(verified_walking=False),dict(peak_height_m=.50),dict(margin_m=-.01),
+                    dict(peak_above_base_m=.35),dict(peak_height_m=math.nan)):
+            machine_envelope.cache_clear()
+            config.write_text(json.dumps({**measured,**bad}))
+            with pytest.raises(ValueError):
+                machine_envelope()
+        monkeypatch.delenv("M20_CLEARANCE_FILE")
+        assert machine_envelope() == UNCALIBRATED
+    finally:
+        machine_envelope.cache_clear()
+
+
+def test_guard_ceiling_only_with_verified_level_flat_gait():
+    g = GUARD.CollisionGuard()
+    g.update_pose(ZERO,0.,(0.,0.,0.,1.),1.)
+    g.observe(np.array([[.65,0.,.21]]),1.,1.,0.)
+    assert g.check(1.,FORWARD,ZERO) == "obstacle"
+    g.flat_top = .16
+    assert g.check(1.,FORWARD,ZERO) == "obstacle"
+    g.flat_confirmed = True
+    assert not g.check(1.,FORWARD,ZERO)
+    assert g.check(1.,FORWARD,ZERO,True) == "obstacle"
+    g.update_pose(ZERO,0.,(0.,math.sin(.07),0.,math.cos(.07)),1.1)
+    assert g.check(1.1,FORWARD,ZERO) == "obstacle"
+    g.update_pose(ZERO,0.,(0.,0.,0.,1.),1.2)
+    g.observe(np.array([[.65,0.,.11]]),1.2,1.2,0.)
+    assert g.check(1.2,FORWARD,ZERO) == "obstacle"

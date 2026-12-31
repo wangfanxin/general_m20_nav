@@ -78,7 +78,13 @@ ament_target_dependencies(base_link_cloud_filter_node rclcpp sensor_msgs)
 # ------------------------------------------------------------------------------
 # 安装可执行文件、头文件、Launch、配置、RViz 与 Python 脚本
 # ------------------------------------------------------------------------------
+add_executable(m20_pct pct/worker.cpp pct/a_star/a_star_search.cc)
+target_compile_features(m20_pct PRIVATE cxx_std_17)
+target_include_directories(m20_pct PRIVATE pct)
+target_link_libraries(m20_pct Eigen3::Eigen)
+install(FILES pct/LICENSE pct/NOTICE DESTINATION share/${PROJECT_NAME}/pct)
 install(TARGETS
+  m20_pct
   scan_planner_node
   open_loop_controller
   closed_loop_controller
@@ -90,7 +96,7 @@ install(TARGETS
 
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config rviz web DESTINATION share/${PROJECT_NAME} OPTIONAL)
-install(FILES scripts/m20_floor_preview.py DESTINATION lib/${PROJECT_NAME})
+install(FILES scripts/m20_floor_preview.py scripts/m20_pct.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS
   scripts/keypoint_recorder.py
   scripts/reference_path_publisher.py
@@ -98,7 +104,6 @@ install(PROGRAMS
   scripts/validate_route.py
   scripts/save_map.py
   scripts/validate_map.py
-  scripts/goal_3d_bridge.py
   scripts/sim_dual_lidar_splitter.py
   scripts/odom_to_tf.py
   scripts/twist_to_nav_cmd_bridge.py

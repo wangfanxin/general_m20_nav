@@ -3,9 +3,22 @@ calibration:
   rotation: [1,0,0,0,1,0,0,0,1]
 lidar:
   min_range_m: 0.15
+  # BIEVR pose estimation, including localization against existing priors.
   max_range_m: 30.0
+# Separate radius for saved keyframes, live preview and the final PCD.
+map_output_range_m: 10.0
 topics:
   imu: /m20/imu
   pointcloud: /LIDAR/POINTS
 debug:
   dashboard: false
+# IMU time = point timestamp + correction. Measure on each robot.
+lidar_to_imu_ms: 0.0
+# Residual roll and pitch in the merged body frame, about each head.
+front_tilt_deg: [0.0, 0.0]
+rear_tilt_deg: [0.0, 0.0]
+gravity:
+  stationary_s: 3.0
+  # LM direction residual in body coordinates. Zero disables the continuous
+  # prior for comparison runs but still requires a stationary start.
+  tilt_weight: 1500.0

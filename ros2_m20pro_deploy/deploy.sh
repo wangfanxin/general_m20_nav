@@ -54,9 +54,7 @@ AUTO_SET_GAIT=""
 ENABLE_MAP_EDITOR=""
 EDITOR_PORT=""
 STAIR_UP_VX="0.40"
-STAIR_SKELETON=""
 INIT_POSE=""
-ZONES_FILE=""
 ENABLE_IMU_RELAY=""       # "" -> follow YAML (real default: true); false when managed by m20_gos.sh
 IMU_TOPIC=""
 BAG_MODE=""
@@ -86,19 +84,17 @@ Options:
   --reference-path <path>     同 --route，透传至 reference_path_file
   --body-height <m>           覆盖机身原点离地高度 (M20 默认 0.50，需与路线录制一致)
   --init-pose <x,y,z,r,p,y>   Super-LIO 重定位初值 'x,y,z,roll_deg,pitch_deg,yaw_deg' (非原点起跑如楼梯口时用)
-  --zones <path>              楼梯间范围 JSON 路径 (默认自动匹配 <routes_dir>/<pcd_stem>.stairwell_zones.json)
   --navi-mode <1|3>           覆盖导航模式 (真机主线默认 3)
   --controller <closed_loop|open_loop>  覆盖仿真控制器模式 (真机固定 closed_loop)
   --cmd-vel <topic>           覆盖控制器输出话题 (默认 /cmd_vel)
   --dryrun                    强制桥接空跑模式 (仅发 /cmd_vel_dryrun，不发 /NAV_CMD)
   --live-chassis              关闭空跑，允许桥接向 /NAV_CMD 下发速度 (需先通过 S1b 验收)
-  --gait <flat|stair>         桥接目标与默认步态 (stair=0x3003 / flat=0x3002，默认 flat，已标定楼梯区自动切 stair)
+  --gait <flat|stair>         桥接目标与默认步态 (stair=0x3003 / flat=0x3002，默认 flat，路线自动识别的梯段自动切 stair)
   --auto-gait <true|false>    实车 RL 静止时是否自动发 /GAIT 切至目标步态 (默认 true)
   --no-editor                 关闭机载 Web 地图选点编辑器
   --editor-port <port>        Web 地图选点编辑器监听端口 (默认 8088)
   --stair-up-vx <m/s>         直线上楼巡航目标（默认 0.40，0 关闭，或 0.15..0.70）
-  --stair-skeleton <path>     跨楼层单点目标使用的楼梯中轴骨架 YAML 路径
-  --slam-backend <name>       覆盖定位后端 (默认 super_lio；可选 external)
+  --slam-backend <name>       Step 1 实机定位默认 auto，可指定 bievr、super_lio 或 external
   --enable-fusion <true|false> 覆盖双雷达融合开关 (GOS 直连 /LIDAR/POINTS 默认 false)
   --bag <lite|off|raw>        step0 录包，默认只录 IMU 与里程计，off 关闭，raw 加录点云
   --no-imu-relay              不自动拉起 FastDDS /IMU->/m20/imu 转发 (外部已由 m20_gos.sh 启动时用)
@@ -132,9 +128,7 @@ while [[ $# -gt 0 ]]; do
     --no-editor)              ENABLE_MAP_EDITOR="false"; shift ;;
     --editor-port)            EDITOR_PORT="$2"; shift 2 ;;
     --stair-up-vx)            STAIR_UP_VX="$2"; shift 2 ;;
-    --stair-skeleton)         STAIR_SKELETON="$2"; shift 2 ;;
     --init-pose)              INIT_POSE="$2"; shift 2 ;;
-    --zones)                  ZONES_FILE="$2"; shift 2 ;;
     --slam-backend)           SLAM_BACKEND="$2"; shift 2 ;;
     --enable-fusion)          ENABLE_FUSION="$2"; shift 2 ;;
     --no-imu-relay)           ENABLE_IMU_RELAY="false"; shift ;;
@@ -330,7 +324,7 @@ EOF
     exit 3
   fi
 
-  if pgrep -fa "scan_planner_node|super_lio_node|relocation_node|twist_to_nav_cmd_bridge" >/dev/null 2>&1; then
+  if pgrep -fa "scan_planner_node|super_lio_node|bievr_localize|relocation_node|twist_to_nav_cmd_bridge" >/dev/null 2>&1; then
     echo "[WARN] Detected existing navigation/LIO processes running; make sure no stale nodes conflict." >&2
   fi
 fi
@@ -405,8 +399,6 @@ else
   [[ -n "${ENABLE_MAP_EDITOR}" ]] && LAUNCH_ARGS+=("enable_map_editor:=${ENABLE_MAP_EDITOR}")
   [[ -n "${EDITOR_PORT}" ]] && LAUNCH_ARGS+=("editor_port:=${EDITOR_PORT}")
   LAUNCH_ARGS+=("stair_up_vx:=${STAIR_UP_VX}")
-  [[ -n "${STAIR_SKELETON}" ]] && LAUNCH_ARGS+=("stair_skeleton_file:=${STAIR_SKELETON}")
   [[ -n "${INIT_POSE}" ]] && LAUNCH_ARGS+=("init_pose:=${INIT_POSE}")
-  [[ -n "${ZONES_FILE}" ]] && LAUNCH_ARGS+=("stairwell_zones_file:=${ZONES_FILE}")
   launch_step step1_navigation.launch.py
 fi

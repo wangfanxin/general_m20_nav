@@ -160,6 +160,24 @@ TEST(M20Route, CurvatureDependsOnGeometryAndNotTurnSign)
     }
 }
 
+TEST(M20Route, GentleDriftIsNotAFlight)
+{
+  for (double sign : {-1., 1.})
+  {
+    scan_planner::M20Route route;
+    std::vector<Eigen::Vector3d> p;
+    for (int i=0;i<=36;++i) p.emplace_back(.1*i, 0., sign*.004*i + .012*std::sin(.7*i));
+    route.reset(p,0.);
+    EXPECT_FALSE(route.gradedLeg(2.4));
+    EXPECT_FALSE(route.flatBend(2.4,.49));
+    route.reset({{0.,0.,0.},{1.5,0.,.06*sign},{1.5,1.5,.12*sign}},0.);
+    EXPECT_FALSE(route.gradedLeg(2.4));
+    EXPECT_TRUE(route.flatBend(2.4,.49));
+    route.reset({{0.,0.,0.},{1.8,0.,0.},{2.4,0.,.30*sign},{3.,0.,.30*sign}},0.);
+    EXPECT_TRUE(route.gradedLeg(2.4));
+  }
+}
+
 TEST(M20Route, OrderedGradeDoesNotBridgeReversalsOrVerticalSteps)
 {
   scan_planner::M20Route route;

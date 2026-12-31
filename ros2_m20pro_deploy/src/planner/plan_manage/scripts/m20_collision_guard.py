@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 from m20_stair_terrain import rotation_matrix
+from m20_pct import GUARD_HALF_WIDTH
 
 
 def cloud_xyz(msg):
@@ -50,6 +51,9 @@ class CollisionGuard:
         self.zone_id = None
         self.stamp = None
         self.fault = "waiting_cloud"
+        self.flat_top = None
+        self.flat_confirmed = False
+        self.cloud_synced = False
 
     def update_pose(self, xyz, yaw, quaternion=None, stamp=None):
         jumped = self.pose is not None and (math.dist(self.pose[:3], xyz) > 0.45 or
@@ -120,6 +124,7 @@ class CollisionGuard:
             when, pose, q = min(self.poses, key=lambda sample: abs(sample[0]-stamp))
             synced = abs(when-stamp) <= .05
             rotation = rotation_matrix(q)
+        self.cloud_synced = synced
         if rotation is None:
             c, s = math.cos(pose[3]), math.sin(pose[3])
             rotation = np.array([[c, -s, 0.], [s, c, 0.], [0., 0., 1.]])
@@ -167,7 +172,7 @@ class CollisionGuard:
         dt = self.reaction + age + max(v / (2*self.decel), abs(yaw_rate) / 2.0)
         # No point farther away than the body radius plus arc length
         # can enter the sweep. Cull once before iterating over poses.
-        nearby = x*x + y*y <= (math.hypot(0.49, 0.33) + v*dt)**2
+        nearby = x*x + y*y <= (math.hypot(0.49, GUARD_HALF_WIDTH) + v*dt)**2
         if not np.any(nearby):
             return False
         x, y = x[nearby], y[nearby]
@@ -183,7 +188,7 @@ class CollisionGuard:
                 dx = (vx*s - vy*(1-c)) / yaw_rate
                 dy = (vy*s + vx*(1-c)) / yaw_rate
             u, w = x - dx, y - dy
-            if np.any((np.abs(c*u + s*w) <= 0.49) & (np.abs(-s*u + c*w) <= 0.33)):
+            if np.any((np.abs(c*u + s*w) <= 0.49) & (np.abs(-s*u + c*w) <= GUARD_HALF_WIDTH)):
                 return True
         return False
 
@@ -204,7 +209,16 @@ class CollisionGuard:
         active = self.confirmed if stair and self.flight_state() else None
         wx, wy, wz = np.concatenate([reduced if active is not None and active is f else raw
                                    for _, raw, f, reduced, _ in self.frames]).T
-        keep = (wz - pz >= lower) & (wz - pz <= 0.28)
+        # Reduce the upper bound only with a calibrated, moving envelope
+        # and confirmed flat gait. Rotate the padded footprint into world Z.
+        # The full detection band is still retained in every history frame.
+        top = max(.28, self.flat_top or 0.)
+        if (not stair and self.flat_confirmed and self.cloud_synced and self.poses
+                and self.flat_top is not None and .15 <= self.flat_top <= .30+1e-6):
+            row = rotation_matrix(self.poses[-1][2])[2]
+            if row[2] > 0:
+                top = min(.32, self.flat_top+.49*abs(row[0])+GUARD_HALF_WIDTH*abs(row[1]))
+        keep = (wz - pz >= lower) & (wz - pz <= top+1e-6)
         more = [obs for _, _, _, _, obs in self.frames if obs is not None]
         if np.any(keep) or more:
             dx, dy = wx[keep] - px, wy[keep] - py
@@ -215,7 +229,7 @@ class CollisionGuard:
                 if stair and command[0] > 0.:
                     ax, ay = hits[:, 0]-px, hits[:, 1]-py
                     front = c*ax + s*ay
-                    if np.any((front >= 0.) & (front < .64) & (np.abs(-s*ax+c*ay) < .33)):
+                    if np.any((front >= 0.) & (front < .64) & (np.abs(-s*ax+c*ay) < GUARD_HALF_WIDTH)):
                         return "obstacle"
                 dx, dy = np.r_[dx, hits[:, 0]-px], np.r_[dy, hits[:, 1]-py]
             x, y = c*dx + s*dy, -s*dx + c*dy

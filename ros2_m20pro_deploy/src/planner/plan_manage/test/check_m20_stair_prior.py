@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from map_route_editor import PlanningCache, execution_route_error
 from m20_collision_guard import CollisionGuard
 from m20_stair_terrain import build_flights, rotation_matrix
-from sim_mode3_route import load_pcd_points, load_route_yaml, load_sidecar_zones
+from sim_mode3_route import load_pcd_points, load_route_yaml
+from m20_pct import gait_zones
 
 
 def probe(points, poses, zones):
@@ -54,14 +55,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pcd", required=True)
     parser.add_argument("--route", required=True)
-    parser.add_argument("--zones")
     parser.add_argument("--body-height", type=float, default=.50)
     parser.add_argument("--check", action="store_true", help="Fail on prior veto or no supported ascent")
     parser.add_argument("--traj", help="Optional mapping CSV with t,x,y,z,qx,qy,qz,qw")
     args = parser.parse_args()
     points = load_pcd_points(args.pcd)
     route, frame = load_route_yaml(args.route)
-    zones = load_sidecar_zones(args.pcd, str(Path(args.route).parent), args.zones)
+    zones = gait_zones(route, args.body_height)
     veto = execution_route_error(PlanningCache(points), route)
     if frame != "world":
         veto = f"expected world route, got {frame}"

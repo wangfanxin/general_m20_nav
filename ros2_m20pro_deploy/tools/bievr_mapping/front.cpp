@@ -1,5 +1,6 @@
 // Online pipe or offline SQLite. No DDS publishers or actuator access.
 #include "preview.hpp"
+#include "gravity.hpp"
 #include <map>
 #include <filesystem>
 #include <rclcpp/serialization.hpp>
@@ -50,7 +51,7 @@ T decode(sqlite3_stmt* q) {
 using namespace m20;
 namespace fs = std::filesystem;
 constexpr int64_t period = 100000000;
-static void check(bool good, const std::string& msg) {
+static void check(bool good, const char* msg) {
   if (!good) throw std::runtime_error(msg);
 }
 struct PoseAt {
@@ -113,6 +114,24 @@ int main(int argc, char** argv) try {
   };
   sqlite3_stmt* q = nullptr;
   std::vector<ImuMeasurement> imus;
+  std::vector<Eigen::Quaterniond> attitudes;
+  const auto settings = YAML::LoadFile("mapper/m20.yaml");
+  const auto gravity = settings["gravity"];
+  const double offset_ms = settings["lidar_to_imu_ms"].as<double>(0.);
+  check(std::isfinite(offset_ms) && std::abs(offset_ms) <= 100., "invalid lidar_to_imu_ms");
+  const int64_t offset_ns = std::llround(offset_ms * 1e6);
+  auto tilt = [&](const char* field, double x) {
+    const auto v = settings[field].as<std::vector<double>>();
+    check(v.size() == 2, "head tilt must be [roll, pitch] in degrees");
+    return HeadTilt(x, v[0], v[1]);
+  };
+  const auto front = tilt("front_tilt_deg", .32028);
+  const auto rear = tilt("rear_tilt_deg", -.32028);
+  const double tilt_weight = gravity["tilt_weight"].as<double>();
+  const double still_s = gravity["stationary_s"].as<double>();
+  check(std::isfinite(still_s) && still_s >= 1.8 && still_s <= 10. &&
+        std::isfinite(tilt_weight) && tilt_weight >= 0., "invalid gravity settings");
+  const uint64_t still_ns = std::llround(still_s * 1e9);
   int imu_gap = 0, duplicates = 0;
   auto ingest = [&](const sensor_msgs::msg::Imu& m) {
     ImuMeasurement im;
@@ -125,6 +144,13 @@ int main(int argc, char** argv) try {
         return;
       }
       if (im.stamp - imus.back().stamp > 25000000) ++imu_gap;
+    }
+    if (tilt_weight > 0.) {
+      const auto& q = m.orientation;
+      Eigen::Quaterniond a(q.w, q.x, q.y, q.z);
+      check(m.orientation_covariance[0] >= 0. && a.coeffs().allFinite() &&
+            std::abs(a.norm()-1.) < .02, "missing or invalid fused IMU orientation");
+      attitudes.push_back(a.normalized());
     }
     imus.push_back(im);
   };
@@ -153,6 +179,18 @@ int main(int argc, char** argv) try {
   Config cfg;
   check(loadConfigFromYaml({"BIEVR-LIO/config/params.yaml", "mapper/m20.yaml"}, cfg), "config");
   auto& c = cfg.pipeline_config;
+  const double radius = settings["map_output_range_m"].as<double>(max_output_range_m);
+  check(std::isfinite(radius) && radius > c.preprocess.min_range && radius <= max_output_range_m,
+        "map_output_range_m must be above lidar.min_range_m and at most 10 m");
+  const double radius2 = radius * radius;
+  const double min2 = c.preprocess.min_range * c.preprocess.min_range;
+  const double max2 = c.preprocess.max_range * c.preprocess.max_range;
+  check(c.T_I_L.matrix().isApprox(Eigen::Matrix4d::Identity(),1.e-8), "merged base frame required");
+  uint64_t export_skipped = 0, export_kept = 0;
+  std::cerr << "Map output radius=" << radius << " m, pose range=" << c.preprocess.max_range << " m\n";
+  // BiasInitializer triggers strictly after t_init. Feed it the verified
+  // interval, ending at the first accepted cloud, once and only once.
+  c.imu.t_init = still_s - 1e-6;
   c.print_timing = c.print_dashboard = c.print_debug = c.publish_all_clouds = false;
   auto p = std::make_shared<Pipeline>(c);
   Synchronizer sync(p);
@@ -179,6 +217,10 @@ int main(int argc, char** argv) try {
        << "ns,x,y,z,qx,qy,qz,qw,key,has_ref,rx,ry,rz,rqx,rqy,rqz,rqw\n";
   log << "start_ns,end_ns,n,ring_lt96,ring_ge96,output\n";
   size_t imu = 0, ref = 0;
+  std::optional<StaticSeed> seed;
+  uint64_t warmup_points = 0, seed_end = 0;
+  auto vertical = output(dir / "vertical.csv");
+  vertical << "ns,up_x,up_y,up_z,tilt_error_deg\n";
   int64_t lastend = 0;
   uint64_t input = 0, excluded = 0, kept = 0, submitted = 0, outside = 0, unmatched = 0;
   int packets = 0, windows = 0, onegroup = 0, missing = 0, initial = 0;
@@ -190,6 +232,25 @@ int main(int argc, char** argv) try {
     check(w.last > start && start >= lastend, "non-monotonic point window");
     if (lastend && start - lastend > period / 2) ++missing;
     lastend = w.last;
+    if (!seed) {
+      seed = stationary(imus, w.last, still_ns);
+      if (!seed) {
+        check(uint64_t(w.last) - imus.front().stamp < 20000000000ULL,
+              "no stationary gravity window in first 20 s; hold still before moving");
+        warmup_points += w.points.size();
+        log << start << ',' << w.last << ',' << w.points.size() << ',' << w.low << ','
+            << w.high << ",0\n";
+        ++windows;
+        ++initial;
+        if (!w.low || !w.high) ++onegroup;
+        pending.erase(it);
+        return;
+      }
+      imu = seed->begin;
+      seed_end = w.last;
+      std::cerr << "Gravity seed samples=" << seed->count << " acc=" << seed->acc.transpose()
+                << " gyro=" << seed->gyro.transpose() << "\n";
+    }
     StampedIntensityPointcloud cloud;
     cloud.stamp = start;
     cloud.end_stamp = w.last;
@@ -201,6 +262,14 @@ int main(int argc, char** argv) try {
     if (!w.low || !w.high) ++onegroup;
     while (imu < imus.size() && (!imu || imus[imu - 1].stamp < cloud.end_stamp))
       sync.addImu(imus[imu++]);
+    V3 up = V3::UnitZ();
+    if (tilt_weight > 0.) {
+      up = verticalAt(imus, attitudes, imu-1, cloud.end_stamp);
+      if (!nout)
+        check(up.dot(seed->acc.normalized()) > std::cos(.05236),
+              "static IMU orientation disagrees with measured gravity by over 3 degrees");
+      p->setVertical(up, tilt_weight);
+    }
     int before = nout;
     sync.addPointcloud(cloud);
     log << start << ',' << w.last << ',' << k << ',' << w.low << ',' << w.high << ','
@@ -216,6 +285,11 @@ int main(int argc, char** argv) try {
       check(nout == 1 || (pose.translation() - prev.translation()).norm() < 2.,
             "pose jump over 2 m");
       prev = pose;
+      if (tilt_weight > 0.) {
+        const double cosine = std::clamp((pose.linear()*up).z(), -1., 1.);
+        vertical << stamp << ',' << up.x() << ',' << up.y() << ',' << up.z() << ','
+                 << std::acos(cosine)*180./M_PI << '\n';
+      }
       Pose refPose = Pose::Identity();
       bool match = false;
       while (ref + 1 < reference.size() && reference[ref + 1].ns < int64_t(stamp)) ++ref;
@@ -234,11 +308,24 @@ int main(int argc, char** argv) try {
         Voxels vox(.06);
         vox.m.reserve(24000);
         const auto& m = registered.data();
-        for (int j = 0; j < m.cols(); ++j) {
-          const auto u = m.col(j);
+        // The pinned BIEVR filterMinMaxRange preserves input order and
+        // intensity. Match its accepted raw samples to the deskewed output
+        // of this same scan. Never include far hits in voxel averages.
+        Eigen::Index j = 0;
+        for (const auto& sample : w.points) {
+          const double d2 = sample.x*sample.x + sample.y*sample.y + sample.z*sample.z;
+          if (d2 < min2 || d2 > max2) continue;
+          check(j < m.cols() && m(3,j) == sample.i, "registered cloud order mismatch");
+          const auto u = m.col(j++);
           check(u.allFinite(), "nonfinite registered point");
+          if (!inOutputRange(d2, u.head<3>(), pose.translation(), radius2)) {
+            ++export_skipped;
+            continue;
+          }
+          ++export_kept;
           vox.add({float(u[0]), float(u[1]), float(u[2]), float(u[3])});
         }
+        check(j == m.cols(), "registered cloud length mismatch");
         auto pts = vox.cloud();
         if (snapshot) preview->update(pts,packets,windows,missing,onegroup,imu_gap);
         if (keyframe) {
@@ -309,7 +396,9 @@ int main(int argc, char** argv) try {
         continue;
       }
       check(std::isfinite(t) && t > 0 && t < 9e9, "invalid per-point seconds");
-      int64_t ns = std::llround(t * 1e9);
+      // Both heads share the same acquisition clock. Apply the common
+      // correction before binning, IMU coverage tests and deskew.
+      int64_t ns = std::llround(t * 1e9) + offset_ns;
       if (imus.empty() || ns <= int64_t(imus.front().stamp) ||
           (!live && ns > int64_t(imus.back().stamp))) {
         ++outside;
@@ -318,6 +407,7 @@ int main(int argc, char** argv) try {
       latest = std::max(latest, ns);
       int64_t base = (ns - 1) / period * period;
       check(base >= lastend, "point later than reorder buffer; refusing partial map");
+      (ring < 96 ? front : rear).apply(v);
       auto& w = pending[base];
       if (w.points.empty()) w.points.reserve(110000 / stride);
       w.points.push_back(
@@ -380,19 +470,32 @@ int main(int argc, char** argv) try {
     }
   }
   while (!pending.empty()) flush();
+  check(seed.has_value(), "incomplete static IMU seed: hold still at the start");
   frames.close();
   traj.close();
   log.close();
   auto stat = output(dir / "stats.txt");
   stat << "tail_points_folded " << tailMerged << "\npackets " << packets << "\nimu " << imus.size()
        << "\nimu_gaps_gt25ms " << imu_gap << "\nimu_duplicate " << duplicates << "\npoints "
-       << input << "\nfiltered " << excluded << "\noutside_imu " << outside << "\nselected " << kept
+       << input << "\nfiltered " << excluded << "\noutside_imu " << outside
+       << "\nselected " << kept - warmup_points
        << "\nsubmitted " << submitted << "\nwindows " << windows << "\none_ring_group " << onegroup
+       << "\nwarmup_points " << warmup_points << "\nstatic_samples " << seed->count
+       << "\nstatic_end_ns " << seed_end << "\nstatic_acc_rms " << seed->acc_rms
+       << "\nstatic_gyro_rms " << seed->gyro_rms << "\ntilt_weight " << tilt_weight
+       << "\npose_range_m " << c.preprocess.max_range << "\nmap_output_range_m " << radius
+       << "\nexport_range_skipped " << export_skipped << "\nexport_kept " << export_kept
+       << "\nlidar_to_imu_ms " << offset_ms
+       << "\nfront_roll_deg " << settings["front_tilt_deg"][0].as<double>()
+       << "\nfront_pitch_deg " << settings["front_tilt_deg"][1].as<double>()
+       << "\nrear_roll_deg " << settings["rear_tilt_deg"][0].as<double>()
+       << "\nrear_pitch_deg " << settings["rear_tilt_deg"][1].as<double>()
        << "\nwindow_gaps " << missing << "\ninitial " << initial << "\nmissing_output " << unmatched
        << "\nposes " << nout << "\nkeyframes " << keys << "\nreference_keys " << refkeys << '\n';
   stat.close();
   check(
-      kept == submitted && input == excluded + kept + outside && nout > 5 && keys > 2 && !unmatched,
+      kept == submitted + warmup_points && input == excluded + kept + outside && nout > 5 &&
+      keys > 2 && !unmatched,
       "sync or mapping incomplete; see stats.txt");
   std::cerr << "done: packets=" << packets << " windows=" << windows << " outputs=" << nout
             << " keys=" << keys << " missing=" << unmatched << " IMU gaps=" << imu_gap << "\n";

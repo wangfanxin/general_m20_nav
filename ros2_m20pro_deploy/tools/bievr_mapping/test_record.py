@@ -13,6 +13,30 @@ import numpy as np
 
 import desktop
 import record
+import start_localizer
+
+
+def test_bievr_prior_is_bound_to_exact_profile(tmp_path):
+    root = tmp_path / "bievr"
+    (root / "mapper").mkdir(parents=True)
+    exe = root / "bievr_localize"
+    exe.touch(mode=0o755)
+    yaml = root / "mapper/m20.yaml"
+    yaml.write_text("lidar_to_imu_ms: 22")
+    pcd = tmp_path / "new.pcd"
+    pcd.write_bytes(b'one')
+    tag = pcd.with_suffix('.localization.json')
+    tag.write_text(json.dumps(dict(backend='bievr-gravity-v1',
+                                   pcd_sha256=start_localizer.digest(pcd),
+                                   profile_sha256=start_localizer.digest(yaml))))
+    start_localizer.verify(root, pcd)
+    pcd.write_bytes(b'two')
+    with pytest.raises(ValueError):
+        start_localizer.verify(root, pcd)
+    pcd.write_bytes(b'one')
+    yaml.write_text("lidar_to_imu_ms: 0")
+    with pytest.raises(ValueError):
+        start_localizer.verify(root, pcd)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/planner/plan_manage/scripts"))
 import map_route_editor as editor
@@ -20,7 +44,7 @@ import map_route_editor as editor
 
 def test_remember_after_connection_and_forget(tmp_path, monkeypatch):
     saved, prompts = {}, []
-    def vault(action, value=''):
+    def vault(action, value='', *, nos=False):
         if action == 'write':
             saved['entry'] = value
         elif action == 'forget':
@@ -59,6 +83,33 @@ def test_remember_after_connection_and_forget(tmp_path, monkeypatch):
     finally:
         r._close()
         r.session.cleanup()
+
+
+def test_restore_requires_confirmation_idle_and_independent_nos(tmp_path, monkeypatch):
+    d = desktop.DesktopRecorder(tmp_path)
+    try:
+        with pytest.raises(ValueError):
+            d.request('restore', {})
+        b = {'confirm_idle': True}
+        assert not d.request('restore', b)['ok']
+        d.secret = 'gos-fixture'
+        monkeypatch.setattr(desktop, 'credential', lambda *, nos: 'nos-fixture' if nos else None)
+        monkeypatch.setattr(d, '_run', lambda a: dict(ok=True, idle=False))
+        assert not d.request('restore', b)['ok']
+        monkeypatch.setattr(d, '_run', lambda a: dict(ok=True, idle=a==['check-idle']))
+        monkeypatch.setattr(d, '_ssh', lambda *, nos: ['ssh', '-S', 'none'] if nos else [])
+        def run(cmd, **kwargs):
+            assert cmd[1:4] == ['-S', 'none', desktop.NOS]
+            assert 'systemctl start planner.service' in cmd[-1]
+            assert 'global_planner' not in cmd[-1] and 'stop' not in cmd[-1]
+            assert kwargs['input'] == b'nos-fixture\n'
+            return desktop.subprocess.CompletedProcess(cmd, 0, stdout=b'active\n')
+        monkeypatch.setattr(desktop.subprocess, 'run', run)
+        assert d.request('restore', b)['ok']
+        assert d.secret == 'gos-fixture'
+    finally:
+        d._close()
+        d.session.cleanup()
 
 
 def test_http_scope(tmp_path, monkeypatch):
@@ -203,6 +254,9 @@ def test_reconnect_sync_archived_maps(tmp_path, monkeypatch):
         if name != 'unpublished':
             (maps / (name+'.pcd')).hardlink_to(src)
     (maps/'nonweb.pcd').write_bytes(b"other")
+    binding = dict(backend='bievr-gravity-v1', profile_sha256='3'*64,
+                   pcd_sha256=hashlib.sha256((maps/'stairs.pcd').read_bytes()).hexdigest())
+    (maps/'stairs.localization.json').write_text(json.dumps(binding))
     (local/'stairs.pcd').write_bytes(b"old local map")
     (local/'stairs.stairwell_zones.json').write_text('{}')
     r = desktop.DesktopRecorder(local)
@@ -227,6 +281,8 @@ def test_reconnect_sync_archived_maps(tmp_path, monkeypatch):
     sidecar = (local/s['local_file']).with_suffix('.bievr.json')
     assert json.loads(sidecar.read_text())['id'] == token and len(calls)==5
     assert not (local/'stairs.bievr.json').exists()
+    assert json.loads((local/s['local_file']).with_suffix('.localization.json').read_text()) == binding
+    assert not (local/'previous.localization.json').exists()
     assert editor.read_track(local/s['local_file'])[-1,2] == -.2
     r._sync_saved(s)
     assert len(calls)==5

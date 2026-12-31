@@ -45,8 +45,8 @@ scan_planner_node:
     grid_map.fading_keep_radius: 1.40
     grid_map.need_extrinsic: false
 
-    # 山猫 M20 Pro 碰撞包络（车身 0.82 m x 0.506 m；上机前结合实测窄楼梯净宽复核）
-    grid_map.double_cylinder_radius: 0.30
+    # PCT、路线复核、SCAN 共用的规划半宽。实时扫掠保护另留余量，不能据此判断极限通道宽度。
+    grid_map.double_cylinder_radius: 0.25
     grid_map.double_cylinder_offset: 0.22
 
     # M20 站立时机身 base_link 原点离地高度 (m)：stair_new2 实测 1F 地面 z=-0.492 m，与楼梯参考高 0.50 m 对齐

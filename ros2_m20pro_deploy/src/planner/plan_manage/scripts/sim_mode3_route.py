@@ -34,7 +34,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from map_route_editor import load_pcd_points  # noqa: E402
-from stairwell_planner import detect_floors_and_heights, find_active_stairwell_zone  # noqa: E402
+from stairwell_planner import detect_floors_and_heights, find_active_stairwell_zone
+from m20_pct import Tomogram, gait_zones, machine_envelope  # noqa: E402
 
 
 # ==============================================================================
@@ -220,29 +221,6 @@ def load_route_yaml(route_path):
     return wps, frame_id
 
 
-def load_sidecar_zones(pcd_path, routes_dir=None, zones_json=None):
-    stem = os.path.splitext(os.path.basename(pcd_path))[0]
-    candidates = []
-    if zones_json:
-        candidates.append(zones_json)
-    if routes_dir:
-        candidates.append(os.path.join(routes_dir, f"{stem}.stairwell_zones.json"))
-    pcd_dir = os.path.dirname(os.path.abspath(pcd_path))
-    candidates.append(os.path.join(pcd_dir, f"{stem}.stairwell_zones.json"))
-    candidates.append(os.path.join(os.path.abspath(os.path.join(pcd_dir, "..", "..", "routes")), f"{stem}.stairwell_zones.json"))
-    for path in candidates:
-        if path and os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as handle:
-                    return json.load(handle).get("stairwell_zones", [])
-            except Exception:
-                pass
-    return []
-
-
-# ==============================================================================
-# 4. Real ROS 2 Mode 3 Simulation Runner
-# ==============================================================================
 def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_dir="/tmp", terrain_height=None,
                               extra_returns=None, height_bias=0., terrain_pitch=None):
     import rclpy
@@ -255,8 +233,8 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
     from std_msgs.msg import Bool
 
     waypoints, frame_id = load_route_yaml(args.route)
-    routes_dir = os.path.dirname(os.path.abspath(args.route))
-    zones = load_sidecar_zones(args.pcd, routes_dir=routes_dir, zones_json=args.zones_json)
+    terrain = Tomogram(load_pcd_points(args.pcd), envelope=machine_envelope())
+    zones = gait_zones(waypoints, float(args.body_height), terrain)
     env = PcdEnvironment(args.pcd, waypoints, voxel_res=0.10, clear_door_radius=args.clear_door_radius)
 
     body_height = float(args.body_height)
@@ -319,6 +297,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
         "-r", f"sensor_pose:={odom_topic}",
         "-r", f"cloud:={cloud_topic}",
         "-r", f"/m20/climb_ready:={ns}/climb_ready",
+        "-r", f"/m20/flat_cruise:={ns}/flat_cruise",
         "-r", f"initial_path:={path_topic}",
         "-r", f"planning/route_status:={ns}/route_status",
         "-r", f"planning/bspline:={bspline_topic}",
@@ -369,7 +348,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
                   "-p", f"stair_map_file:={args.pcd}", "-p", f"stair_map_frame:={frame_id}",
                   "-p", f"stair_body_height:={body_height}", "-p", f"stair_up_vx:={up_vx}",
                   "-p", f"max_vy:={max_vy}", "-p", f"max_vyaw:={max_vyaw}"]
-        for topic in ("/initial_path", "/m20/climb_ready", "/m20/execution_hold", "/m20/stairwell_zones",
+        for topic in ("/initial_path", "/m20/climb_ready", "/m20/flat_cruise", "/m20/execution_hold", "/m20/pct_profile_check",
                       "/m20/bridge_status", "/m20/editor_estop", "/MOTION_STATE", "/MOTION_INFO",
                       "/HES_STATUS", "/NAV_CMD", "/GAIT"):
             bridge.extend(["-r", f"{topic}:={ns}/{topic.split('/')[-1]}"])
@@ -394,10 +373,10 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
             self.route_status = ""
             self.route_sub = self.create_subscription(String, f"{ns}/route_status", self._on_result, 10)
             self.hold_ticks = 0
+            self.sensors_ready = False
             if args.with_bridge:
                 self.hold_sub = self.create_subscription(Bool, f"{ns}/execution_hold", self._on_hold, 1)
-                self.zone_pub = self.create_publisher(String, f"{ns}/stairwell_zones", path_qos)
-                self.zone_pub.publish(String(data=json.dumps({"zones": zones})))
+                self.status_sub = self.create_subscription(String, f"{ns}/bridge_status", self._on_status, 1)
             self.bspline_sub = self.create_subscription(Bspline, bspline_topic, self._on_bspline, 10)
             self.frozen_sub = self.create_subscription(Bool, frozen_topic, self._on_frozen, 10)
 
@@ -467,6 +446,10 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
         def _on_hold(self, msg):
             self.hold_ticks += int(msg.data and self.path_published)
 
+        def _on_status(self, msg):
+            status = json.loads(msg.data)
+            self.sensors_ready = not status["guard_reason"] and status["cloud_age_sec"] is not None
+
         def _publish_initial_path(self):
             msg = Path()
             now_msg = self.get_clock().now().to_msg()
@@ -518,7 +501,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
                 peers = 2 if args.with_bridge else 1
                 if (self.path_pub.get_subscription_count() >= peers
                         and self.count_subscribers(bspline_topic) >= peers + 1
-                        and (not args.with_bridge or now_wall - self.last_cmd_wall < .35)):
+                        and (not args.with_bridge or (self.sensors_ready and now_wall - self.last_cmd_wall < .35))):
                     self._publish_initial_path()
                 elif elapsed >= 6.0:
                     self.done = True
@@ -587,7 +570,9 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
             self.odom_pub.publish(odom)
 
             # Active stairwell zone check
-            act_zone = find_active_stairwell_zone(self.x, self.y, self.z, zones)
+            act_zone = find_active_stairwell_zone(self.x, self.y, self.z, zones,
+                                                  previous_id=getattr(self, "zone_id", None))
+            self.zone_id = act_zone["id"] if act_zone else None
             in_stair = act_zone is not None
             if in_stair and not self.in_stairwell_now:
                 self.stairwell_entered_count += 1
@@ -936,7 +921,6 @@ def main():
                         help="Run real dead zones, rate limits and collision guard in isolated dryrun")
     parser.add_argument("--pcd", required=True, help="Prior 3D PCD map path")
     parser.add_argument("--route", required=True, help="Mode 3 reference route YAML path")
-    parser.add_argument("--zones-json", default="", help="Optional stairwell_zones.json sidecar path")
     parser.add_argument("--output-gif", default="", help="Output animated GIF path")
     parser.add_argument("--output-png", default="", help="Output summary PNG path")
     parser.add_argument("--output-json", default="", help="Optional JSON metrics report path")

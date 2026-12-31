@@ -22,7 +22,11 @@ from urllib.parse import urlparse
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _DEFAULT_REPO = _SCRIPT_DIR.parent if _SCRIPT_DIR.name == "scripts" else (_SCRIPT_DIR / "SCAN-Planner-Ros2")
 GOS_REPO = Path(os.environ.get("M20_GOS_REPO", str(_DEFAULT_REPO)))
-GOS_WS = Path(os.environ.get("M20_GOS_WS", str(GOS_REPO.parent)))
+_ws = GOS_REPO.parent
+if _ws.name == "m20-mapping-nav" and (_ws.parent / "m20-bievr").is_dir():
+    _ws = _ws.parent
+    os.environ.setdefault("M20_CONTAINER_NAME", "m20_mapping_nav")
+GOS_WS = Path(os.environ.get("M20_GOS_WS", os.environ.get("M20_WS_HOST_DIR", str(_ws))))
 GOS_DATA = GOS_WS / "data"
 GOS_MAPS = GOS_DATA / "maps"
 GOS_LOGS = GOS_DATA / "logs"
@@ -113,7 +117,7 @@ def get_container_procs():
     rc, out = run_cmd(
         [
             "docker", "exec", os.environ.get("M20_CONTAINER_NAME", "scan_planner_m20pro"), "bash", "-c",
-            "ps -eo comm=,args= | grep -E 'super_lio_node|relocation_node|scan_planner_node|twist_to_nav_cmd_bridge|map_route_editor|m20_imu_relay|ros2 bag|step1_navigation\\.launch\\.py' | grep -v grep || true",
+            "ps -eo comm=,args= | grep -E 'super_lio_node|bievr_localize|relocation_node|scan_planner_node|twist_to_nav_cmd_bridge|map_route_editor|m20_imu_relay|ros2 bag|step1_navigation\\.launch\\.py' | grep -v grep || true",
         ],
         timeout=6,
     )
@@ -201,7 +205,7 @@ class HubState:
         procs = get_container_procs()
         joined = "\n".join(procs)
         has_map = "super_lio_node" in joined
-        has_nav = "scan_planner_node" in joined or "relocation_node" in joined
+        has_nav = "scan_planner_node" in joined or "relocation_node" in joined or "bievr_localize" in joined
         has_live = has_nav and ("bridge_dryrun:=false" in joined or self.active_mode_hint == "nav_live")
         if has_map:
             mode = "mapping"

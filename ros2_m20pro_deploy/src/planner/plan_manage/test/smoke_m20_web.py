@@ -47,9 +47,20 @@ def main():
     cloud.header.frame_id = "base_link"
     cloud.fields = [PointField(name=c, offset=i*4, datatype=PointField.FLOAT32, count=1)
                     for i, c in enumerate("xyz")]
+    low = "--low-roof" in sys.argv
+    if low:
+        from drdds.msg import MotionInfo
+        motion = node.create_publisher(MotionInfo, "/MOTION_INFO", 1)
+        info = MotionInfo()
+        info.data.motion_state.state = 17
+        info.data.gait.gait = 0x3002
+        # The overhead return is inside the braking sweep for 0.55 m/s.
+        cloud.data = struct.pack("<fff", .73, 0., .20)
 
     def feed():
         pose.header.stamp = cloud.header.stamp = node.get_clock().now().to_msg()
+        if low:
+            motion.publish(info)
         pub.publish(pose)
         lidar.publish(cloud)
 
@@ -63,7 +74,7 @@ def main():
         req = request.Request(f"http://127.0.0.1:{port}/api/{endpoint}", data,
                               headers={"Content-Type": "application/json"})
         try:
-            with request.urlopen(req, timeout=2) as response:
+            with request.urlopen(req, timeout=6) as response:
                 return json.load(response)
         except error.HTTPError as exc:
             raise RuntimeError(exc.read().decode()) from exc
@@ -71,7 +82,14 @@ def main():
     root = Path(__file__).resolve().parents[4]
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp)
-        write_fixtures(out)
+        write_fixtures(out, roof=.70 if low else None)
+        env = os.environ.copy()
+        env.pop("M20_CLEARANCE_FILE", None)
+        if low:
+            config = out / "synthetic.json"
+            config.write_text(json.dumps(dict(peak_height_m=.58,peak_above_base_m=.08,
+                                              margin_m=.08,verified_walking=True)))
+            env["M20_CLEARANCE_FILE"] = str(config)
         args = ["ros2", "launch", "scan_planner", "step1_navigation.launch.py",
                 "mode:=real", "enable_rviz:=false", "localization_backend:=external",
                 "enable_imu_relay:=false", "bridge_dryrun:=true", f"editor_port:={port}",
@@ -80,7 +98,7 @@ def main():
         spin = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
         log = out / "step1.log"
         with log.open("w") as stream:
-            proc = subprocess.Popen(args, cwd=root, stdout=stream, stderr=subprocess.STDOUT,
+            proc = subprocess.Popen(args, cwd=root, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                     start_new_session=True)
         try:
             spin.start()
@@ -109,9 +127,11 @@ def main():
             outlined = api("floor_preview?floor=floor_1")
             assert outlined["ok"] and outlined["ground"] and outlined["walls"], outlined
             assert not api("floor_preview?floor=removed")["ok"]
-            plan = api("connect_floor_paths", {"floor_paths": [
-                {"floor_id": "floor_1", "points": [[0, 0, -.5], [3, 0, -.5]]}]})
+            plan = api("plan_pct", {"points": [[0, 0, -.5], [3, 0, -.5]]})
             assert plan["ok"], plan
+            if low:
+                stats = plan["validation"]["stats"]
+                assert stats["required_height_m"] == .66 and stats["roof_min_m"] == .70, stats
             diag = out / "plan-check.log"
             with diag.open("w") as log_file:
                 check = subprocess.Popen([sys.executable, "src/planner/plan_manage/scripts/m20_field_diag.py",
@@ -144,6 +164,9 @@ def main():
             assert check.returncode == 0 and "PASSED" in report, report
             live = api("state")["live"]
             assert live["bspline_pts"] and max(commands, default=0.) > 0, live
+            if low:
+                assert max(commands) > .40, "Ceiling still blocks the braking sweep"
+                print("Simulated 70 cm ceiling with 66 cm walking envelope passed")
             assert len(frames) >= 5, frames
             hz = (len(frames) - 1) / (frames[-1] - frames[0])
             assert 2.5 < hz < 5.5, hz

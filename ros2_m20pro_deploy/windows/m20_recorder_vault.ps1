@@ -1,11 +1,13 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('read','write','forget')][string]$Action,
-    [ValidatePattern('^[a-f0-9]{32}$')][string]$TestId
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$TestId,
+    [switch]$Nos
 )
 # The production target is fixed. Tests can only operate in their own namespace.
 $ErrorActionPreference='Stop'
 $target='M20/Recorder/user@10.21.31.104'
+if ($Nos) { $target='M20/Planner/user@10.21.31.106' }
 if ($TestId) { $target="M20/RecorderTest/$TestId" }
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

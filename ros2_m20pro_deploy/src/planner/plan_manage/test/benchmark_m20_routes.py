@@ -20,23 +20,18 @@ import map_route_editor as editor  # noqa: E402
 
 
 def benchmark():
-    points = editor.load_pcd_points(DEPLOY / "data/maps/building_sc_2.pcd")
-    sidecar = json.loads((DEPLOY / "data/routes/building_sc_2.stairwell_zones.json").read_text())
-    zones = sidecar["stairwell_zones"]
-    started = time.perf_counter()
+    points = editor.load_pcd_points(DEPLOY / "data/examples/stairs/sim_switchback.pcd")
     cache = editor.PlanningCache(points)
-    print(f"{len(points)} points, index and bounds {(time.perf_counter()-started)*1000:.2f} ms")
     cases = {
-        "flat": [dict(floor_id="floor_1", points=[[x, 0., -.5] for x in range(6)])],
-        "cached stairs": [dict(floor_id="floor_1", points=[zones[0]["entry_lower"]]),
-                          dict(floor_id="floor_3", points=[zones[-1]["entry_upper"]])],
+        "flat": [[-.6,0.,0.], [.6,0.,0.]],
+        "up": [[-.6,0.,0.], [-.6,1.6,3.]],
+        "down": [[-.6,1.6,3.], [-.6,0.,0.]],
     }
     for name, legs in cases.items():
         times = []
         for _ in range(6):
             started = time.perf_counter()
-            res = editor.plan_multifloor_connected_route(
-                points, legs, sidecar["floors"], zones, cache=cache)
+            res = editor.plan_pct(cache, legs)
             times.append(1000 * (time.perf_counter()-started))
         if not res["ok"]:
             raise ValueError(res["error"])
@@ -53,9 +48,11 @@ def benchmark_http():
                     planner_subscribers=1, bridge_status=dict(guard_reason="", dryrun=True))
         link = SimpleNamespace(get_live_state=lambda: live,
                                publish_path=lambda pts, **kw: sent.append(pts) or 1,
-                               publish_stairwell_zones=lambda *a, **kw: 1)
+                               confirm_profile=lambda pts,z,bh: not live["bridge_status"].update(
+                                   pct_profile_id=editor.profile_id(pts,z,bh)))
         app = editor.EditorAppState(maps_dir=directory, routes_dir=directory, ros_bridge=link)
-        app.load_pcd(str(DEPLOY / "data/maps/building_sc_2.pcd"))
+        write_fixtures(Path(directory))
+        app.load_pcd(str(Path(directory)/"hall.pcd"))
         srv = editor.create_http_server(app, host="127.0.0.1", port=0)
         thread = threading.Thread(target=srv.serve_forever, daemon=True)
         thread.start()
@@ -73,7 +70,7 @@ def benchmark_http():
             latencies = []
             for _ in range(11):
                 t = time.perf_counter()
-                plan = post("plan_goal", dict(goal_x=4., goal_y=-.48, z_min=-1., z_max=1., flat_lock_z=-.5))
+                plan = post("plan_pct", dict(points=[[0.,-.48,-.5],[4.,-.48,-.5]]))
                 latencies.append((time.perf_counter()-t)*1000)
             t = time.perf_counter()
             post("publish_path", dict(waypoints=plan["waypoints"]))
@@ -87,13 +84,17 @@ def benchmark_http():
             thread.join()
 
 
-def write_fixtures(out):
+def write_fixtures(out, roof=None):
     out.mkdir(parents=True, exist_ok=True)
     x, y = np.meshgrid(np.arange(-2, 9, .08), np.arange(-2, 7, .08))
     floor = np.c_[x.ravel(), y.ravel(), np.full(x.size, -.5)]
     x, z = np.meshgrid(np.arange(-2, 9, .06), np.arange(-.5, 1.3, .06))
     walls = [np.c_[x.ravel(), np.full(x.size, a), z.ravel()] for a in (-1.7, 6.5)]
     points = np.vstack([floor, *walls]).astype("<f4")
+    if roof is not None:
+        beam = floor[(floor[:,0] > .65) & (floor[:,0] < 1.85)].copy()
+        beam[:,2] += roof
+        points = np.vstack([points,beam]).astype("<f4")
     header = ("VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
               f"WIDTH {len(points)}\nHEIGHT 1\nPOINTS {len(points)}\nDATA binary\n")
     (out / "hall.pcd").write_bytes(header.encode() + points.tobytes())
@@ -106,8 +107,6 @@ def write_fixtures(out):
     stairs = np.c_[x[keep], y[keep], z[keep]].astype("<f4")
     (out / "switchback.pcd").write_bytes(header.replace(str(len(points)), str(len(stairs))).encode()
                                           + stairs.tobytes())
-    zone = dict(id="test", x_min=-.4, x_max=3.6, y_min=-.9, y_max=2.7, z_min=-.6, z_max=1.8)
-    (out / "switchback.stairwell_zones.json").write_text(json.dumps({"stairwell_zones": [zone]}))
     up = [(-1., 0., -.5)] + [(i*.60, 0., -.5 + .21*i) for i in range(5)]
     up += [(2.65, 0., .34), (2.65, .90, .34), (2.65, 1.8, .34)]
     up += [(2.4-i*.6, 1.8, .34+i*.21) for i in range(5)] + [(-1., 1.8, 1.18)]

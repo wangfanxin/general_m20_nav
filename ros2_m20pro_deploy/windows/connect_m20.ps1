@@ -32,7 +32,8 @@ switch ($Action) {
       if ($arg -notmatch '^[a-zA-Z0-9_./,:=+-]+$') { throw 'Use simple file names or use ssh-gos.' }
     }
     if ($RestArgs[0] -in @('shell', 'route-record')) { $sshArgs += '-t' }
-    & ssh @sshArgs "$User@$GosHost" "cd /var/opt/robot/data/fyp_nav_ws/SCAN-Planner-Ros2 && ./scripts/m20_gos.sh $($RestArgs -join ' ')"
+    $select = 'set -e; cd /var/opt/robot/data/fyp_nav_ws; if test -d m20-bievr && test -f m20-mapping-nav/SCAN-Planner-Ros2/scripts/m20_gos.sh; then cd m20-mapping-nav; fi; cd SCAN-Planner-Ros2'
+    & ssh @sshArgs "$User@$GosHost" "$select && ./scripts/m20_gos.sh $($RestArgs -join ' ')"
   }
   'nos-stop' { & ssh @sshArgs -t "$User@$NosHost" 'sudo systemctl stop planner.service' }
   'nos-start' { & ssh @sshArgs -t "$User@$NosHost" 'sudo systemctl start planner.service' }

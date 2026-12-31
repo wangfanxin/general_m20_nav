@@ -1,4 +1,4 @@
-"""Step 1 启动文件：山猫 M20 Pro Super-LIO 重定位 + 全程 Mode 3 连续 3D 路线导航 + /NAV_CMD 桥接。
+"""Step 1 山猫 M20 Pro 地图定位、Mode 3 路线跟踪和 /NAV_CMD 桥接。
 
 Step 1 prior-map relocalization & unified Mode 3 3D reference-path navigation launch.
 
@@ -10,7 +10,7 @@ Step 1 prior-map relocalization & unified Mode 3 3D reference-path navigation la
      - 在规划器前串接 `base_link_cloud_filter_node` 对 `/LIDAR/POINTS` 做机身自遮挡裁剪并规范
        `frame_id="base_link"`（零 TF / 零外参变换）；
      - 启动 `odom_to_tf.py` 补发 `world -> base_link` TF（严禁为 `lidar_link` 伪造 TF）；
-     - 启动 `super_lio` / `m20_relocation.launch.py`（单位 `lidar_imu` 外参，不使用硬编码 Livox 的 `relocation.py`）；
+     - 带定位标记的新图用 BIEVR，其余地图保留 Super-LIO；
      - 不加载 `go2_description` / Go2 URDF；
      - 启动 `twist_to_nav_cmd_bridge.py`（默认 `bridge_dryrun:=true` 仅发 `/cmd_vel_dryrun`，
        确认安全验收通过后显式传 `bridge_dryrun:=false` 才发布 `/NAV_CMD`）。
@@ -18,12 +18,14 @@ Step 1 prior-map relocalization & unified Mode 3 3D reference-path navigation la
 """
 
 import os
+import subprocess
 import yaml
 
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
+    ExecuteProcess,
     IncludeLaunchDescription,
     LogInfo,
     OpaqueFunction,
@@ -260,21 +262,7 @@ def _setup(context):
             else "/tmp/scan_planner_routes"
         )
         routes_dir = _resolve_writable_dir(routes_dir_arg, fallback_routes_dir)
-        stair_skeleton_file = LaunchConfiguration("stair_skeleton_file").perform(context)
         init_pose = LaunchConfiguration("init_pose").perform(context).strip()
-        stairwell_zones_file = LaunchConfiguration("stairwell_zones_file").perform(context).strip()
-        if not stairwell_zones_file:
-            pcd_stem = os.path.splitext(os.path.basename(os.path.abspath(pcd_map_file)))[0]
-            pcd_dir = os.path.dirname(os.path.abspath(pcd_map_file))
-            for cand in (
-                os.path.join(routes_dir, f"{pcd_stem}.stairwell_zones.json"),
-                os.path.join(pcd_dir, f"{pcd_stem}.stairwell_zones.json"),
-                os.path.join(os.path.abspath(os.path.join(pcd_dir, "..", "routes")), f"{pcd_stem}.stairwell_zones.json"),
-            ):
-                if os.path.isfile(cand):
-                    stairwell_zones_file = cand
-                    break
-
         if enable_fusion:
             lio_cloud_topic = fused_topic
             planner_cloud_topic = fused_topic
@@ -377,9 +365,29 @@ def _setup(context):
                 )
             )
 
-        # Super-LIO M20 重定位后端（唯一主线定位链）
+        # A gravity-map marker binds a specific prior to its calibration.
+        # No fallback or second odom publisher on a failed verification.
         loc_hooks = real_cfg.get("localization_launch", {})
-        if loc_backend in loc_hooks:
+        marker = os.path.splitext(pcd_map_file)[0] + ".localization.json"
+        if loc_backend == "auto":
+            loc_backend = "bievr" if os.path.lexists(marker) else "super_lio"
+        if loc_backend == "bievr":
+            if use_sim_time or lio_cloud_topic != m20_lidar or body_pose_topic != "/lio/odom":
+                raise RuntimeError("BIEVR requires the merged M20 scan and a live /lio/odom clock")
+            root = os.environ.get("M20_BIEVR_HOME", "/ws/m20-bievr")
+            starter = os.path.join(root, "mapper", "start_localizer.py")
+            if not os.path.isfile(starter) or not os.path.isfile(marker):
+                raise RuntimeError("BIEVR localizer or prior map marker is missing")
+            # Reject a mismatched prior before the launch service starts any
+            # planner or bridge. The localizer repeats this check before exec.
+            subprocess.run(["python3", starter, "--verify", os.path.abspath(pcd_map_file)],
+                           check=True, timeout=20)
+            actions.append(LogInfo(msg="[Step 1] BIEVR gravity localization, waiting for map lock"))
+            actions.append(ExecuteProcess(
+                cmd=["python3", starter, os.path.abspath(pcd_map_file),
+                     init_pose or "0,0,0,0,0,0", lio_cloud_topic, imu_topic],
+                name="bievr_localize", output="screen"))
+        elif loc_backend in loc_hooks:
             pkg_name = loc_hooks[loc_backend]["package"]
             launch_file = loc_hooks[loc_backend]["launch_file"]
             try:
@@ -468,7 +476,6 @@ def _setup(context):
                             "stair_map_frame": map_frame_id,
                             "stair_body_height": body_height,
                             "stair_up_vx": stair_up_vx,
-                            "stairwell_zones_file": stairwell_zones_file,
                             "max_vx": max_vx,
                             "max_vy": max_vy,
                             "max_vyaw": max_vyaw,
@@ -497,8 +504,6 @@ def _setup(context):
             ]
             if reference_path_file and os.path.isfile(reference_path_file):
                 editor_args.extend(["--route", reference_path_file])
-            if stair_skeleton_file and os.path.isfile(stair_skeleton_file):
-                editor_args.extend(["--stair-skeleton", stair_skeleton_file])
             actions.append(
                 Node(
                     package="scan_planner",
@@ -752,32 +757,6 @@ def _setup(context):
                     ],
                 )
             )
-        elif not is_real and bool(nav_cfg.get("enable_3d_goal_bridge", False)):
-            actions.append(
-                Node(
-                    package="scan_planner",
-                    executable="goal_3d_bridge.py",
-                    name="goal_3d_bridge",
-                    output="screen",
-                    parameters=[
-                        {
-                            **common,
-                            "frame_id": map_frame_id,
-                            "body_height": body_height,
-                            "floor_change_z_threshold": float(
-                                nav_cfg.get("floor_change_z_threshold", 0.8)
-                            ),
-                            "stair_anchors": nav_cfg.get("stair_anchors", []),
-                        }
-                    ],
-                    remappings=[
-                        ("body_pose", body_pose_topic),
-                        ("clicked_point", "/clicked_point"),
-                        ("goal_pose", "/move_base_simple/goal"),
-                        ("initial_path", "/initial_path"),
-                    ],
-                )
-            )
         else:
             actions.append(
                 LogInfo(
@@ -823,14 +802,12 @@ def generate_launch_description():
                                   description="机身原点离地高度(m)，与路线录制一致 (M20 默认 0.50)"),
             DeclareLaunchArgument("init_pose", default_value="",
                                   description="Super-LIO 重定位初始位姿 'x,y,z,roll_deg,pitch_deg,yaw_deg'（非原点起跑时必填）"),
-            DeclareLaunchArgument("stairwell_zones_file", default_value="",
-                                  description="可选楼梯间范围 JSON 路径（留空则自动匹配 <routes_dir>/<pcd_stem>.stairwell_zones.json）"),
             DeclareLaunchArgument("controller_mode", default_value="",
                                   description="closed_loop (真机固定) 或 open_loop (3D 仿真)"),
             DeclareLaunchArgument("cmd_vel_topic", default_value="",
                                   description="覆盖控制器速度话题 (默认真机 /cmd_vel)"),
             DeclareLaunchArgument("localization_backend", default_value="",
-                                  description="定位后端: super_lio (主线) 或 external"),
+                                  description="定位后端默认按地图选择，可设 auto、bievr、super_lio 或 external"),
             DeclareLaunchArgument("enable_dual_lidar_fusion", default_value="",
                                   description="是否启用双雷达融合 (GOS 直连 /LIDAR/POINTS 必须为 false)"),
             DeclareLaunchArgument("enable_base_link_cloud_filter", default_value="",
@@ -857,8 +834,6 @@ def generate_launch_description():
                                   description="Mode 3 路线 YAML 目录 (默认 /ws/data/routes)"),
             DeclareLaunchArgument("stair_up_vx", default_value="",
                                   description="Verified straight ascent target, default 0.40 with bridge, 0 disables"),
-            DeclareLaunchArgument("stair_skeleton_file", default_value="",
-                                  description="可选跨楼层楼梯中轴骨架 YAML 路径"),
             DeclareLaunchArgument("enable_rviz", default_value="true",
                                   description="是否启动 RViz2 (RK3588 真机建议 false)"),
             DeclareLaunchArgument("rviz_config", default_value="navigation.rviz",

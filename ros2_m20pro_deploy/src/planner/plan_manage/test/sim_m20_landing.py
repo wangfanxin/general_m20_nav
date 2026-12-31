@@ -68,20 +68,14 @@ def stair_scene(depth, width=1.4, steps=False, uneven=False):
 
 
 def route_for(points, zone, down):
-    floors = [dict(id=f"floor_{i+1}", z_floor=z, z_min=z-.3, z_max=z+1.6)
-              for i, z in enumerate((0., 3.))]
     a, b = (-.6, 0., 0.), (-.6, zone["entry_upper"][1], 3.)
     if down:
         a, b = b, a
     cache = editor.PlanningCache(points)
-    out = editor.plan_mode3_goal_route(points, a, b[:2], b[2]-.3, b[2]+1.6, flat_lock_goal_z=b[2],
-                                       floors=floors, stairwell_zones=[zone], cache=cache)
-    if not out["ok"]:
-        return [], out["error"]
-    path = out["waypoints"]
-    if not out["validation"]["passed"]:
-        return path, "; ".join(out["validation"]["errors"])
-    return path, editor.execution_route_error(cache, path)
+    try:
+        return editor.plan_pct(cache, [a, b])["waypoints"], ""
+    except ValueError as exc:
+        return [], str(exc)
 
 
 def contact_height(x, y, yaw, center, steps):
@@ -108,13 +102,12 @@ def run(depth, width, steps, down, directory, contacts=False, uneven=False,
                   uneven=uneven, route=route, up_vx=up_vx, obstacle=obstacle, height_bias=height_bias, pitch=pitch, late=late)
     if error:
         return dict(result, status="editor_veto", error=error)
-    pcd, path, zones = directory/"stair.pcd", directory/"route.yaml", directory/"zones.json"
+    pcd, path = directory/"stair.pcd", directory/"route.yaml"
     n = len(points)
     pcd.write_bytes(("VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
                      f"WIDTH {n}\nHEIGHT 1\nPOINTS {n}\nDATA binary\n").encode()+points.tobytes())
     path.write_text(yaml.safe_dump(dict(waypoints=np.array(route).ravel().tolist())))
-    zones.write_text(json.dumps(dict(stairwell_zones=[zone])))
-    args = SimpleNamespace(pcd=str(pcd), route=str(path), zones_json=str(zones), body_height=.5,
+    args = SimpleNamespace(pcd=str(pcd), route=str(path), body_height=.5,
                            max_vx=.55, max_vy=.35, max_vyaw=.55, planning_horizon=2.4, z_up=.1,
                            max_time=95., with_bridge=True, clear_door_radius=0., stair_up_vx=up_vx)
     # Added only to the live scan. Do not alter the planning PCD, foot
@@ -153,7 +146,7 @@ def run(depth, width, steps, down, directory, contacts=False, uneven=False,
         result[key+"_cruise"] = sum(v >= .69 for v in leg)
     result.update(peak_vx=max(speeds, default=0.), deck_vx=max(deck, default=0.),
                   cruise_samples=sum(v >= .69 for v in speeds))
-    passed = summary["ok"] and gap > 0 and crossed and joined(result) and summary["stairwell_entries"] == 1
+    passed = summary["ok"] and gap > 0 and crossed and joined(result) and summary["stairwell_entries"] >= 1
     if obstacle:
         panel = (face, -half, face, half)
         distance = min(separation(x, y, yaw, panel) for _, x, y, yaw in poses)

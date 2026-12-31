@@ -96,16 +96,11 @@ def oriented_scene(kind, width, phase, degrees, right=False, approach=2., depart
 
 
 def plan(points, start, end):
-    floors = [dict(id="floor_1", z_floor=-.5, z_min=-1., z_max=1.)]
-    cache = editor.PlanningCache(points)
-    out = editor.plan_mode3_goal_route(points, start, end, -1., 1., flat_lock_goal_z=-.5,
-                                       floors=floors, cache=cache)
-    if not out["ok"]:
-        return [], out["error"]
-    path = out["waypoints"]
-    if not out["validation"]["passed"]:
-        return [], "; ".join(out["validation"]["errors"])
-    return path, editor.execution_route_error(cache, path)
+    try:
+        cache = editor.PlanningCache(points)
+        return editor.plan_pct(cache, [start, (*end[:2], -.5)])["waypoints"], ""
+    except ValueError as exc:
+        return [], str(exc)
 
 
 def separation(x, y, yaw, wall, length=.49, width=.33):

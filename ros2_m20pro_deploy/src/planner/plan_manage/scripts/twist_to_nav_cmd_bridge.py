@@ -11,7 +11,7 @@ Chassis velocity protocol bridge for DeepRobotics Lynx M20 Pro:
       敏捷-平地 0x3002: |vx|>=0.15, |vy|>=0.25, |vyaw|>=0.35
       敏捷-楼梯 0x3003: |vx|>=0.15, |vy|>=0.30, |vyaw|>=0.40
     支持订阅 /MOTION_INFO 自动识别当前步态；当 `auto_set_gait=true` 且处于非 dryrun、
-    RL(17) 静止状态时，自动向 `/GAIT` (`drdds/msg/Gait`) 下发目标步态（默认平地 0x3002，已标定楼梯区 0x3003），
+    RL(17) 静止状态时，自动向 `/GAIT` (`drdds/msg/Gait`) 下发目标步态（默认平地 0x3002，自动识别的梯段和颠簸区 0x3003），
     并在 `/MOTION_INFO` 反馈确认切入目标步态前保持零速输出。
   - 分轴死区起振阈值 (`stop_epsilon_x/y/yaw`) + 限幅 + 变化率限制 + NaN/Inf 防护。
   - 软/硬急停与编辑器急停监听：订阅 /MOTION_INFO、/MOTION_STATE、/HES_STATUS 及
@@ -33,16 +33,17 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Int64, String
 
 SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from m20_basic_client import ModeMonitor  # noqa: E402
+from m20_pct import Tomogram, gait_zones, machine_envelope, profile_id  # noqa: E402
 from m20_stair_terrain import build_flights  # noqa: E402
 from m20_collision_guard import CollisionGuard, cloud_xyz  # noqa: E402
-from stairwell_planner import find_active_stairwell_zone, normalize_stairwell_zone, zone_bounds  # noqa: E402
+from stairwell_planner import find_active_stairwell_zone, zone_bounds  # noqa: E402
 
 try:
     from drdds.msg import Gait, MotionInfo, MotionState, NavCmd, StdMsgInt32
@@ -215,22 +216,6 @@ class GaitSwitchStateMachine:
         return None, False
 
 
-def load_stairwell_zones_file(zones_file):
-    """从磁盘 JSON（<map>.stairwell_zones.json）加载楼梯间包围盒列表，失败时返回空列表。"""
-    if not zones_file or not os.path.isfile(zones_file):
-        return []
-    with open(zones_file, "r", encoding="utf-8") as handle:
-        payload = json.load(handle)
-    raw_list = (
-        payload.get("stairwell_zones", payload.get("zones", []))
-        if isinstance(payload, dict)
-        else payload
-    )
-    if not isinstance(raw_list, list):
-        return []
-    return [normalize_stairwell_zone(z) for z in raw_list if isinstance(z, dict)]
-
-
 def evaluate_zone_motion_profile(
     robot_xyz,
     stairwell_zones,
@@ -239,6 +224,7 @@ def evaluate_zone_motion_profile(
     flat_gait=GAIT_AGILE_STAIR,
     margin_xy=0.25,
     margin_z=0.35,
+    previous_id=None,
 ):
     """根据当前位姿与楼梯间三维坐标框，评估是否进入楼梯区并返回对应的目标步态与限速。"""
     if robot_xyz is not None and stairwell_zones:
@@ -249,6 +235,7 @@ def evaluate_zone_motion_profile(
             stairwell_zones,
             margin_xy=margin_xy,
             margin_z=margin_z,
+            previous_id=previous_id,
         )
         if active is not None:
             return {
@@ -427,9 +414,7 @@ class TwistToNavCmdBridge(Node):
         self.editor_estop_topic = str(self.declare_parameter("editor_estop_topic", "/m20/editor_estop").value)
         self.bridge_status_topic = str(self.declare_parameter("bridge_status_topic", "/m20/bridge_status").value)
         self.odom_topic = str(self.declare_parameter("odom_topic", "/lio/odom").value)
-        self.stairwell_zones_topic = str(
-            self.declare_parameter("stairwell_zones_topic", "/m20/stairwell_zones").value
-        )
+        self.pct_profile_id = ""
 
         self.dryrun = bool(self.declare_parameter("dryrun", True).value)
         self.publish_rate_hz = float(self.declare_parameter("publish_rate_hz", 10.0).value)
@@ -452,29 +437,7 @@ class TwistToNavCmdBridge(Node):
         self.stair_max_vx = float(self.declare_parameter("stair_max_vx", 0.15).value)
         self.stair_max_vy = float(self.declare_parameter("stair_max_vy", 0.35).value)
         self.stair_max_vyaw = float(self.declare_parameter("stair_max_vyaw", 0.55).value)
-        raw_zones_json = str(self.declare_parameter("stairwell_zones_json", "[]").value)
-        self.stairwell_zones_file = str(self.declare_parameter("stairwell_zones_file", "").value).strip()
         self.stairwell_zones = []
-        if self.stairwell_zones_file:
-            try:
-                self.stairwell_zones = load_stairwell_zones_file(self.stairwell_zones_file)
-                if self.stairwell_zones:
-                    self.get_logger().info(
-                        f"Loaded {len(self.stairwell_zones)} stairwell zone(s) from '{self.stairwell_zones_file}'"
-                    )
-            except Exception as exc:
-                self.get_logger().warning(
-                    f"Failed to load stairwell_zones_file '{self.stairwell_zones_file}': {exc}"
-                )
-        if not self.stairwell_zones:
-            try:
-                parsed_zones = json.loads(raw_zones_json)
-                if isinstance(parsed_zones, list):
-                    self.stairwell_zones = [
-                        normalize_stairwell_zone(z) for z in parsed_zones if isinstance(z, dict)
-                    ]
-            except Exception:
-                self.stairwell_zones = []
 
         self.deadzone_mode = str(self.declare_parameter("deadzone_mode", "lift").value)
         self.stop_epsilon_xy = float(self.declare_parameter("stop_epsilon_xy", 0.06).value)
@@ -524,6 +487,7 @@ class TwistToNavCmdBridge(Node):
         self.active_gait = None
         self.measured_vel = (0.0, 0.0, 0.0)
         self.has_motion_info = False
+        self.reported_height = None
         self.motion_info_mono = 0.0
         self.guard = CollisionGuard(
             timeout=float(self.declare_parameter("cloud_timeout_sec", 0.35).value),
@@ -535,7 +499,13 @@ class TwistToNavCmdBridge(Node):
         if self.stair_up_vx and not .15 <= self.stair_up_vx <= .70:
             raise ValueError("stair_up_vx must be 0 or 0.15..0.70 m/s")
         self.stair_body_height = float(self.declare_parameter("stair_body_height", .50).value)
+        envelope = machine_envelope()
+        if envelope.source == "measured":
+            if abs(self.stair_body_height-.50) > 1e-6:
+                raise ValueError("动态外形标定与 base_link 高度不匹配")
+            self.guard.flat_top = envelope.above_base
         self.stair_map = None
+        self.terrain = None
         self.stair_path = []
         self.map_frame = str(self.declare_parameter("stair_map_frame", "world").value)
         pcd = str(self.declare_parameter("stair_map_file", "").value)
@@ -543,11 +513,14 @@ class TwistToNavCmdBridge(Node):
             try:
                 from map_route_editor import load_pcd_points
                 self.stair_map = load_pcd_points(pcd)
+                self.terrain = Tomogram(self.stair_map, height=self.stair_body_height, envelope=envelope)
             except (OSError, ValueError, RuntimeError) as exc:
-                self.get_logger().warning(f"No stair prior, retaining standard guard: {exc}")
+                raise RuntimeError(f"Cannot check automatic gait on configured PCT map: {exc}") from exc
         self.guard_reason = "waiting_cloud"
         self.climb_pub = self.create_publisher(Bool, "/m20/climb_ready", 1)
+        self.flat_pub = self.create_publisher(Int64, "/m20/flat_cruise", 1)
         self.guard_pub = self.create_publisher(Bool, "/m20/execution_hold", 1)
+        self.pending_cloud = None
         self.cloud_sub = self.create_subscription(
             PointCloud2, self.declare_parameter("cloud_topic", "/m20/lidar/points_filtered").value,
             self._cloud_callback, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
@@ -594,8 +567,8 @@ class TwistToNavCmdBridge(Node):
         self.odom_sub = self.create_subscription(
             Odometry, self.odom_topic, self._odom_callback, qos_profile_sensor_data
         )
-        self.stairwell_zones_sub = self.create_subscription(
-            String, self.stairwell_zones_topic, self._stairwell_zones_callback, zone_qos
+        self.profile_sub = self.create_subscription(
+            String, "/m20/pct_profile_check", self._profile_callback, 1
         )
         self.dryrun_pub = self.create_publisher(Twist, self.dryrun_topic, 10)
         self.status_pub = self.create_publisher(String, self.bridge_status_topic, 10)
@@ -668,7 +641,20 @@ class TwistToNavCmdBridge(Node):
         self.editor_estop_active = triggered
 
     def _cloud_callback(self, msg):
+        self._flush_cloud()
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        # DDS can deliver a cloud just before its matching odometry. Keep at
+        # most one pending frame and always consume it before computing motion.
+        # No extra control tick and no relaxation of the 50 ms sync gate.
+        self.pending_cloud = (msg, stamp)
+        if self.guard.poses and self.guard.poses[-1][0] >= stamp-.05:
+            self._flush_cloud()
+
+    def _flush_cloud(self):
+        if self.pending_cloud is None:
+            return
+        msg, stamp = self.pending_cloud
+        self.pending_cloud = None
         age = self.get_clock().now().nanoseconds * 1e-9 - stamp
         try:
             self.guard.observe(cloud_xyz(msg), stamp, time.monotonic(), age)
@@ -705,8 +691,21 @@ class TwistToNavCmdBridge(Node):
             if stamp <= self.path_stamp_ns or not -0.1 <= age <= 1.0:
                 return
             self.path_stamp_ns = stamp
-            self.stair_path = [(p.pose.position.x, p.pose.position.y, p.pose.position.z)
-                               for p in msg.poses] if msg.header.frame_id == self.map_frame else []
+            path = [(p.pose.position.x, p.pose.position.y, p.pose.position.z) for p in msg.poses]
+            try:
+                if msg.header.frame_id != self.map_frame or len(path) > 4096:
+                    raise ValueError("invalid frame or path length")
+                zones = gait_zones(path, self.stair_body_height, getattr(self, "terrain", None))
+                if zones and not self.zone_adaptive_mode:
+                    raise ValueError("adaptive gait disabled on a climbing route")
+            except (ValueError, OverflowError) as exc:
+                self.estop_wait_new_path = True
+                self.current_out = self.latest_cmd = (0.0, 0.0, 0.0)
+                self.has_cmd = False
+                self.get_logger().error(f"Rejected gait profile: {exc}")
+                return
+            self.stair_path, self.stairwell_zones = path, zones
+            self.active_stairwell_zone_id = ""
             self._refresh_flights()
             self.awaiting_spline = self.spline_stamp_ns < stamp
             self.current_out = self.latest_cmd = (0.0, 0.0, 0.0)
@@ -806,26 +805,32 @@ class TwistToNavCmdBridge(Node):
             self.current_out = (0.0, 0.0, 0.0)
         self.latest_odom_xyz = cur_xyz
         self.latest_odom_mono = now_m
+        if self.pending_cloud is not None and odom_time >= self.pending_cloud[1]-.05:
+            self._flush_cloud()
 
-    def _stairwell_zones_callback(self, msg):
+    def _profile_callback(self, msg):
+        """Compare XYZ and derived gait sections without changing active motion."""
+        self.pct_profile_id = ""
         try:
-            payload = json.loads(msg.data)
-            raw_list = payload.get("zones", []) if isinstance(payload, dict) else payload
-            if isinstance(raw_list, list):
-                zones = [normalize_stairwell_zone(z) for z in raw_list if isinstance(z, dict)]
-                if zone_bounds(zones) != zone_bounds(self.stairwell_zones):
-                    self.stairwell_zones = zones
-                    self._refresh_flights()
-                self.get_logger().info(
-                    f"Updated {len(self.stairwell_zones)} stairwell zone(s) from {self.stairwell_zones_topic}"
-                )
-        except Exception as exc:
-            self.get_logger().warning(f"Failed to parse stairwell zones JSON: {exc}")
+            data = json.loads(msg.data)
+            if data["frame_id"] != self.map_frame:
+                return
+            path = data["points"]
+            if not 2 <= len(path) <= 4096:
+                return
+            zones = gait_zones(path, self.stair_body_height, getattr(self, "terrain", None))
+            if zones and not self.zone_adaptive_mode:
+                return
+            self.pct_profile_id = profile_id(path, zones, self.stair_body_height)
+        except (TypeError, KeyError, ValueError, IndexError, OverflowError):
+            return
 
     def _motion_info_callback(self, msg):
         state_val, gait_val = _extract_motion_info_state_gait(msg)
         vel = _extract_motion_info_velocities(msg)
         self.has_motion_info = vel is not None and state_val is not None and bool(gait_val)
+        height = getattr(getattr(msg, "data", None), "height", None)
+        self.reported_height = height if isinstance(height, (float, int)) and math.isfinite(height) else None
         if self.has_motion_info:
             self.motion_info_mono = time.monotonic()
             self.measured_vel = vel
@@ -1005,7 +1010,7 @@ class TwistToNavCmdBridge(Node):
 
         # 1.5 楼梯间坐标范围自适应判断（进入楼梯间时强制切/保持 0x3003 楼梯步态并收紧爬楼速度上限）
         eff_max_vx, eff_max_vy, eff_max_vyaw = self.max_vx, self.max_vy, self.max_vyaw
-        if self.zone_adaptive_mode and self.stairwell_zones:
+        if self.zone_adaptive_mode:
             zone_eval = evaluate_zone_motion_profile(
                 robot_xyz=self.latest_odom_xyz,
                 stairwell_zones=self.stairwell_zones,
@@ -1018,6 +1023,7 @@ class TwistToNavCmdBridge(Node):
                 flat_gait=self.flat_zone_gait_code,
                 margin_xy=self.stair_zone_margin_xy,
                 margin_z=self.stair_zone_margin_z,
+                previous_id=self.active_stairwell_zone_id,
             )
             prev_in_stair = self.in_stairwell
             self.in_stairwell = zone_eval["in_stairwell"]
@@ -1113,6 +1119,8 @@ class TwistToNavCmdBridge(Node):
         target = (tgt_x, tgt_y, tgt_yaw)
         limited = (out_x, out_y, out_yaw)
         stair = self.in_stairwell
+        self.guard.flat_confirmed = (not stair and self.active_gait == GAIT_AGILE_FLAT
+                                     and self.has_motion_info and now_mono-self.motion_info_mono < .25)
         self.guard_reason = self.guard.check(now_mono, target, self.measured_vel, stair)
         if not self.guard_reason and limited != target:
             self.guard_reason = self.guard.check(now_mono, limited, (0.0, 0.0, 0.0), stair)
@@ -1124,7 +1132,9 @@ class TwistToNavCmdBridge(Node):
                 limited = correction
         if self.guard_reason:
             self.current_out = (0.0, 0.0, 0.0)
-            self.get_logger().warning(f"Collision guard: {self.guard_reason}", throttle_duration_sec=1.0)
+            self.get_logger().warning(f"Collision guard: {self.guard_reason} "
+                                      f"(flat={self.guard.flat_confirmed}, top={self.guard.flat_top}, "
+                                      f"synced={self.guard.cloud_synced})", throttle_duration_sec=1.0)
             return self.current_out
         self.current_out = limited
         return self.current_out
@@ -1137,6 +1147,7 @@ class TwistToNavCmdBridge(Node):
         payload = {
             "dryrun": self.dryrun,
             "guard_reason": self.guard_reason,
+            "cloud_synced": self.guard.cloud_synced,
             "stair_flights": len(self.guard.flights),
             "stair_up_vx": self.stair_up_vx,
             "stair_confirmed": bool(self.in_stairwell and not self.guard.health(now_mono)
@@ -1147,6 +1158,8 @@ class TwistToNavCmdBridge(Node):
             "cloud_age_sec": round(now_mono - self.guard.frames[-1][0], 3) if self.guard.frames else None,
             "motion_state": self.motion_state,
             "has_motion_info": self.has_motion_info,
+            "reported_height": (self.reported_height if self.has_motion_info
+                                and now_mono-self.motion_info_mono < .40 else None),
             "active_gait": self.active_gait,
             "active_gait_name": GAIT_NAMES.get(self.active_gait, "unknown"),
             "target_gait": self.gait_sm.target_gait,
@@ -1169,6 +1182,7 @@ class TwistToNavCmdBridge(Node):
             "active_stairwell_zone_id": self.active_stairwell_zone_id,
             "active_stairwell_zone_name": self.active_stairwell_zone_name,
             "stairwell_zone_count": len(self.stairwell_zones),
+            "pct_profile_id": self.pct_profile_id,
             "gait_zone_bounds": zone_bounds(self.stairwell_zones) if self.zone_adaptive_mode else [],
             "active_speed_profile": self.active_speed_profile,
         }
@@ -1177,6 +1191,7 @@ class TwistToNavCmdBridge(Node):
         self.status_pub.publish(msg)
 
     def _on_timer(self):
+        self._flush_cloud()
         now_mono = time.monotonic()
         if self.clock_guard.update(now_mono, time.time()):
             self.estop_wait_new_path = True
@@ -1189,6 +1204,11 @@ class TwistToNavCmdBridge(Node):
                          or (not self.dryrun and (self.motion_state != STATE_RL_CONTROL
                              or (self.auto_set_gait and self.active_gait != self.gait_sm.target_gait))))
         self.guard_pub.publish(hold)
+        # Permission is short lived and bound to this exact path. Stale,
+        # missing or unconfirmed feedback retains SCAN's conservative cap.
+        flat = (self.zone_adaptive_mode and self._path_seq and not hold.data and not self.in_stairwell
+                and (self.dryrun or self.active_gait == GAIT_AGILE_FLAT))
+        self.flat_pub.publish(Int64(data=self.path_stamp_ns if flat else 0))
         if self.stair_up_vx > 0.:
             self.climb_pub.publish(Bool(data=bool(not hold.data and self.in_stairwell
                                                and self.active_limits[0] > self.stair_max_vx and vx > 0.)))

@@ -14,6 +14,13 @@ static_assert(sizeof(Pt) == 16);
 using Cloud = std::vector<Pt>;
 using Vec = Eigen::Vector3d;
 using Pose = Eigen::Isometry3d;
+// Range in the merged M20 body frame. A deskewed return may cross the
+// boundary during the scan, so check acquisition and frame-end positions.
+constexpr double max_output_range_m = 10.;
+inline bool inOutputRange(double acquired2, const Vec& registered, const Vec& origin,
+                          double radius2) {
+  return acquired2 <= radius2 && (registered-origin).squaredNorm() <= radius2;
+}
 inline Vec xyz(const Pt& p) { return {p.x, p.y, p.z}; }
 inline Pt point(const Vec& v, float i) { return {float(v.x()), float(v.y()), float(v.z()), i}; }
 struct Cell {

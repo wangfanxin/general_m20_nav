@@ -63,6 +63,8 @@ print_help() {
     也支持参数形式: editor --pcd <你的地图.pcd> --port 8088 [--maps-dir D] [--routes-dir D] [--open-browser]
 
 【3. 离线校验与仿真验证】
+  pct-build <地图.pcd> [--check]             生成或校验上游 PCT 静态地图，独立于当前导航缓存
+  pct-setup                                编译桌面端 PCT 上游搜索和轨迹优化器
   validate-map <你的地图.pcd>                校验 PCD 点云地图完整性、点数、NaN 与跨楼层高差
   validate-route <你的路线.yaml> [<你的地图.pcd>] 校验 Mode 3 路线 YAML 坐标系、间距、坡度与地图包围盒
   sim-route [--pcd <你的地图.pcd>] [--route <你的路线.yaml>] [--gif G] [--png N] [--json J] [extra...]
@@ -178,6 +180,7 @@ cmd_test() {
   echo "[TEST] Running Python unit tests..."
   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -v \
     scripts/test_m20_cpu.py scripts/test_m20_mapping.py scripts/test_m20_console.py \
+    tools/pct_preprocess/test_preprocess.py \
     src/planner/plan_manage/test/test_m20_pipeline_unit.py \
     src/planner/plan_manage/test/test_reference_path_publisher_unit.py
   if [[ "${run_colcon}" == "true" ]]; then
@@ -237,6 +240,8 @@ cmd_editor() {
   [[ ${#extra_args[@]} -gt 0 ]] && cmd+=("${extra_args[@]}")
 
   echo "[PC] Starting offline Web Map Route Editor -> http://127.0.0.1:${port}"
+  export M20_DESKTOP_PLANNER="${M20_DESKTOP_PLANNER:-1}"
+  export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
   exec "${cmd[@]}"
 }
 
@@ -377,7 +382,7 @@ ls -lht ${GOS_DATA_DIR}/maps/*.pcd 2>/dev/null || echo '(none)'
 echo '=== Rosbags (${GOS_DATA_DIR}/bags) ==='
 du -sh ${GOS_DATA_DIR}/bags/* 2>/dev/null | sort -hr || echo '(none)'
 echo '=== Routes & Stairwell Zones (${GOS_DATA_DIR}/routes) ==='
-ls -lht ${GOS_DATA_DIR}/routes/*.yaml ${GOS_DATA_DIR}/routes/*.stairwell_zones.json 2>/dev/null || echo '(none)'
+ls -lht ${GOS_DATA_DIR}/routes/*.yaml 2>/dev/null || echo '(none)'
 "
 }
 
@@ -460,7 +465,7 @@ cmd_pull_bag() {
 cmd_pull_routes() {
   local dest="${1:-${LOCAL_ROUTES_DIR}}"
   mkdir -p "${dest}"
-  echo "[PC] Pulling routes & stairwell zones from GOS -> ${dest}/"
+  echo "[PC] Pulling routes from GOS -> ${dest}/"
   if command -v rsync >/dev/null 2>&1; then
     rsync -avP "${GOS_USER}@${GOS_HOST}:${GOS_DATA_DIR}/routes/" "${dest}/"
   else
@@ -473,16 +478,16 @@ cmd_push_routes() {
   local target="${1:---all}"
   ssh "${GOS_USER}@${GOS_HOST}" "mkdir -p ${GOS_DATA_DIR}/routes"
   if [[ "${target}" == "--all" ]]; then
-    echo "[PC] Pushing ALL routes & stairwell zones from ${LOCAL_ROUTES_DIR}/ -> GOS..."
+    echo "[PC] Pushing ALL routes from ${LOCAL_ROUTES_DIR}/ -> GOS..."
     if command -v rsync >/dev/null 2>&1; then
       rsync -avP "${LOCAL_ROUTES_DIR}/" "${GOS_USER}@${GOS_HOST}:${GOS_DATA_DIR}/routes/"
     else
       local files=()
       shopt -s nullglob
-      files=("${LOCAL_ROUTES_DIR}"/*.yaml "${LOCAL_ROUTES_DIR}"/*.stairwell_zones.json)
+      files=("${LOCAL_ROUTES_DIR}"/*.yaml)
       shopt -u nullglob
       if [[ ${#files[@]} -eq 0 ]]; then
-        echo "[WARN] No route YAML or stairwell zone files found in ${LOCAL_ROUTES_DIR}/" >&2
+        echo "[WARN] No route YAML files found in ${LOCAL_ROUTES_DIR}/" >&2
         return 0
       fi
       scp "${files[@]}" "${GOS_USER}@${GOS_HOST}:${GOS_DATA_DIR}/routes/"
@@ -522,7 +527,20 @@ cmd_push_map() {
   echo "[OK] Map push completed."
 }
 
+select_gos_repo() {
+  [[ -z "${M20_GOS_REPO_NAME:-}" ]] || return 0
+  local isolated="${GOS_WS}/m20-mapping-nav/SCAN-Planner-Ros2"
+  local mode
+  mode=$(ssh "${GOS_USER}@${GOS_HOST}" "if test -d '$GOS_WS/m20-bievr' && test -f '$isolated/scripts/m20_gos.sh'; then echo isolated; else echo standard; fi")
+  case "$mode" in
+    isolated) GOS_REPO_DIR="$isolated" ;;
+    standard) ;;
+    *) echo "无法确定 GOS 目录，请检查 M20_GOS_REPO_NAME。" >&2; return 1 ;;
+  esac
+}
+
 cmd_sync_code() {
+  select_gos_repo
   if ! command -v rsync >/dev/null 2>&1; then
     echo "[ERROR] 'rsync' is required for sync-code (install: sudo apt install rsync)" >&2
     exit 1
@@ -535,6 +553,7 @@ cmd_sync_code() {
     --exclude 'install' \
     --exclude 'log' \
     --exclude '.pytest_cache' \
+    --exclude '.pct-cache' \
     --exclude '__pycache__' \
     --exclude 'tutorial_video' \
     --exclude '/data/' \
@@ -623,6 +642,7 @@ cmd_nos_planner() {
 }
 
 cmd_gos_passthrough() {
+  select_gos_repo
   if [[ $# -eq 0 ]]; then
     ssh -t "${GOS_USER}@${GOS_HOST}" "cd ${GOS_REPO_DIR} && ./scripts/m20_gos.sh help"
     return 0
@@ -647,10 +667,21 @@ case "${SUBCMD}" in
     scratch="${LOCAL_SIM_DIR}/offline-stairs"
     mkdir -p "$scratch/maps"
     cp -n "$example/"*.pcd "$scratch/maps/"
-    cp -n "$example/"*.stairwell_zones.json "$example/"*.yaml "$scratch/"
-    cmd_editor --pcd "$scratch/maps/stair_new2_204719.pcd" --maps-dir "$scratch/maps" --routes-dir "$scratch" --port "${1:-8088}"
+    cp -n "$example/"*.yaml "$scratch/"
+    initial="$scratch/maps/BIEVR_stair_new2_204719.pcd"
+    [[ -f "$initial" ]] || initial="$scratch/maps/sim_switchback.pcd"
+    export M20_LAST_MAP="$scratch/.last-map"
+    if [[ -f "$M20_LAST_MAP" ]]; then
+      previous="$(<"$M20_LAST_MAP")"
+      if [[ "$previous" == *.pcd && "$previous" != */* && -f "$scratch/maps/$previous" ]]; then
+        initial="$scratch/maps/$previous"
+      fi
+    fi
+    cmd_editor --pcd "$initial" --maps-dir "$scratch/maps" --routes-dir "$scratch" --port "${1:-8088}"
     ;;
   editor)           cmd_editor "$@" ;;
+  pct-setup)        exec bash "${REPO_DIR}/tools/pct_preprocess/build_planner.sh" ;;
+  pct-build)        exec python3 "${REPO_DIR}/tools/pct_preprocess/build.py" "$@" ;;
   validate-map)     cmd_validate_map "$@" ;;
   validate-route)   cmd_validate_route "$@" ;;
   sim-route)        cmd_sim_route "$@" ;;

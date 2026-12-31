@@ -21,10 +21,14 @@ if (!(Test-M20Hub)) {
   $ensure = @'
 set -e
 cd /var/opt/robot/data/fyp_nav_ws
-test -f SCAN-Planner-Ros2/scripts/m20_web_supervisor.py
+repo=SCAN-Planner-Ros2
+if test -d m20-bievr && test -f m20-mapping-nav/$repo/scripts/m20_web_supervisor.py; then
+  repo=m20-mapping-nav/$repo
+fi
+test -f "$repo/scripts/m20_web_supervisor.py"
 mkdir -p data/logs
 if ! curl -fsS --max-time 15 http://127.0.0.1:8090/api/hub/status >/dev/null; then
-  nohup python3 SCAN-Planner-Ros2/scripts/m20_web_supervisor.py </dev/null >data/logs/hub_8090.log 2>&1 &
+  nohup python3 "$repo/scripts/m20_web_supervisor.py" </dev/null >data/logs/hub_8090.log 2>&1 &
   sleep 2
 fi
 '@

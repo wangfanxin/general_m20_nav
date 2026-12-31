@@ -40,7 +40,6 @@ def validate_route(
     max_start_dist_m=1.0,
     pcd_path=None,
     check_corridor=False,
-    zones_path=None,
     body_height=0.50,
 ):
     """校验 Mode 3 路线 YAML，返回 (passed: bool, errors: list[str], warnings: list[str], stats: dict)。"""
@@ -152,31 +151,10 @@ def validate_route(
         if not pcd_path:
             errors.append("A prior PCD is required for --check-corridor")
         else:
-            from map_route_editor import (PlanningCache, execution_route_error, load_pcd_points,
-                                          detect_floors_and_heights, transfer_error)
-            points = load_pcd_points(pcd_path)
-            problem = execution_route_error(PlanningCache(points), pts)
-            if problem:
-                errors.append(problem)
-            else:
-                # Match Step 1's sidecar lookup even for noninteractive YAML launches.
-                prior = Path(pcd_path)
-                name = prior.stem + ".stairwell_zones.json"
-                calibration = Path(zones_path) if zones_path else next(
-                    (p for p in (Path(route_path).parent / name, prior.parent / name,
-                                 prior.parent.parent / "routes" / name) if p.is_file()), None)
-                try:
-                    config = json.loads(calibration.read_text(encoding="utf-8")) if calibration else {}
-                    if (config.get("pcd_name", prior.name) != prior.name or
-                            config.get("frame_id", frame_id) != frame_id):
-                        raise ValueError("stair calibration belongs to a different map or frame")
-                    floors = config.get("floors") or detect_floors_and_heights(points)[0]
-                    zones = config.get("stairwell_zones", [])
-                    problem = transfer_error(pts, floors, zones, body_height, None)
-                    if problem:
-                        errors.append(problem)
-                except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                    errors.append(f"Invalid stair calibration: {exc}")
+            from map_route_editor import PlanningCache, check_pct_report, load_pcd_points
+            cache = PlanningCache(load_pcd_points(pcd_path))
+            report = {"passed": True, "errors": errors, "stats": {}}
+            check_pct_report(report, cache, pts, body_height)
 
     stats = {
         "frame_id": frame_id,
@@ -202,7 +180,6 @@ def main():
     parser.add_argument("--pcd", default="", help="Optional prior map .pcd for bounding-box check")
     parser.add_argument("--check-corridor", action="store_true",
                         help="Check the full swept center band and terrain support as in the web editor")
-    parser.add_argument("--zones", default="", help="Use the same stair calibration as Step 1")
     parser.add_argument("--body-height", type=float, default=0.50)
     args = parser.parse_args()
 
@@ -214,7 +191,6 @@ def main():
         start_xyz=args.start_xyz,
         pcd_path=args.pcd or None,
         check_corridor=args.check_corridor,
-        zones_path=args.zones or None,
         body_height=args.body_height,
     )
 

@@ -59,6 +59,12 @@ namespace scan_planner
     stair_up_vx_ = load_parameter<double>(node_, "fsm.stair_up_vx", 0.0);
     if (!(stair_up_vx_ >= 0. && stair_up_vx_ <= .70))
       throw std::invalid_argument("Invalid stair ascent speed");
+    if (ordered_route_ && grade_speed_ > 0.)
+      flat_sub_ = node_->create_subscription<std_msgs::msg::Int64>(
+          "/m20/flat_cruise", 1, [this](std_msgs::msg::Int64::ConstSharedPtr msg) {
+            flat_stamp_ = msg->data;
+            flat_until_ = node_->now().seconds()+.25;
+          });
     if (ordered_route_ && stair_up_vx_ > 0.)
       climb_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
           "/m20/climb_ready", 1, [this](std_msgs::msg::Bool::ConstSharedPtr msg) {
@@ -1219,10 +1225,13 @@ namespace scan_planner
   {
     if (stop_at_corners_) return false;
     double length = std::min(planning_horizon_, route_.remaining());
-    // 紧致过弯：小窗口仅做极轻微内切圆角，不提前大绕弯
-    const double window = 0.14;
     const auto& limits = planner_manager_->pp_;
-    const bool graded = grade_speed_ > 0. && route_.gradedLeg(length);
+    const bool flat_cruise = flat_stamp_ > 0 && flat_stamp_ == route_stamp_ && node_->now().seconds() <= flat_until_;
+    const bool graded = !flat_cruise && grade_speed_ > 0. && route_.gradedLeg(length);
+    // Round the grid polyline only inside SCAN. On flat ground span the
+    // half-length of the guarded footprint, keeping the shorter elevation
+    // window on stairs. Every resulting spline still goes through admissible().
+    const double window = graded ? 0.14 : 0.49;
     Eigen::Vector3d route_origin = route_.ahead(0.);
     if (flat_follow_odom_z_) route_origin.z() = odom_pos_.z();
     if (!(length >= 0.8 && length <= 4. && limits.max_vel_ > 0. && limits.max_acc_ > 0. &&

@@ -5,6 +5,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WS_DIR="$(cd "${REPO_DIR}/.." && pwd)"
+if [[ "${WS_DIR##*/}" == m20-mapping-nav && -d "$WS_DIR/../m20-bievr" ]]; then
+  WS_DIR="$(cd "$WS_DIR/.." && pwd)"
+fi
 SERVICE_FILE="/etc/systemd/system/m20-web-hub.service"
 TMP_UNIT="$(mktemp)"
 trap 'rm -f "$TMP_UNIT"' EXIT

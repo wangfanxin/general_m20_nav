@@ -101,8 +101,16 @@ void savePose(std::ostream& o, const Pose& p) {
 }
 int main(int argc, char** argv) try {
   const bool free_attitude = argc == 4 && std::string(argv[3]) == "--se3";
-  if (argc != 3 && !free_attitude)
-    throw std::runtime_error("usage: mapper_graph KEYFRAME_DIR NEW_MAP_DIR [--se3]");
+  const bool compare = argc == 5 && std::string(argv[3]) == "--compare-range";
+  if (argc != 3 && !free_attitude && !compare)
+    throw std::runtime_error("usage: mapper_graph KEYFRAME_DIR NEW_MAP_DIR [--se3 | --compare-range METRES]");
+  double range = 0;
+  if (compare) {
+    size_t consumed = 0;
+    range = std::stod(argv[4], &consumed);
+    if (consumed != std::string(argv[4]).size() || !std::isfinite(range) || range <= 0)
+      throw std::runtime_error("comparison range must be positive and finite");
+  }
   auto keys = readKeys(argv[1]);
   fs::path dir = argv[2];
   if (!fs::create_directory(dir)) throw std::runtime_error("choose a fresh map directory");
@@ -190,13 +198,17 @@ int main(int argc, char** argv) try {
     if (k.match) ++shared;
   }
   poses.close();
-  auto make = [&](const std::string& name, int mode) {
+  auto make = [&](const std::string& name, int mode, double radius = 0.) {
     Voxels map(.10);
     for (size_t i = 0; i < keys.size(); ++i) {
       auto& k = keys[i];
       if (mode == 2 && !k.match) continue;
       Pose change = (mode == 1 ? adjusted[i] : k.ref) * odom[i].inverse();
       for (auto& p : k.pts) {
+        // Distance from the keyframe body pose, before final voxel averaging.
+        // Comparison maps never affect LIO, loop matching or the full map.
+        if (radius > 0. && (xyz(p)-odom[i].translation()).squaredNorm() > radius*radius)
+          continue;
         if (mode == 0)
           map.add(p);
         else
@@ -212,7 +224,9 @@ int main(int argc, char** argv) try {
   else
     fs::copy_file(dir / "bievr.pcd", dir / "bievr_loop.pcd");
   if (shared > 1) make("reference_odom.pcd", 2);
+  if (compare) make("range_comparison.pcd", accepted ? 1 : 0, range);
   auto stats = output(dir / "summary.txt");
+  if (compare) stats << "comparison_range_m " << range << "\n";
   stats << "dof " << (free_attitude ? 6 : 4) << "\n";
   stats << "keys " << keys.size() << "\nref_keys " << shared << "\nlength_m " << keys.back().length
         << "\ncandidates " << fits.size() << "\nloops " << accepted << "\nmax_shift_m " << maxchange

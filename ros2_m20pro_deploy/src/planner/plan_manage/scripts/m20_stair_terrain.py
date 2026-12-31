@@ -45,7 +45,7 @@ def build_flights(points, path, zones, body_height):
         return []
     flights = []
     for a, b in _runs(path):
-        candidates = [z for z in zones if all(
+        candidates = [z for z in zones if z.get("kind") != "rough" and all(
             z[dim+"_min"] <= v <= z[dim+"_max"] for p in (a, b)
             for dim, v in zip("xyz", p))]
         if len(candidates) != 1:

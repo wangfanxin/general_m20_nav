@@ -8,13 +8,13 @@ import time
 
 
 ROLES = {
-    "super_lio_node": "lio", "relocation_node": "lio",
+    "super_lio_node": "lio", "relocation_node": "lio", "bievr_localize": "lio", "start_localizer.py": "lio",
     "scan_planner_node": "planner",
     "closed_loop_controller": "control", "twist_to_nav_cmd_bridge.py": "control",
     "m20_imu_relay.py": "control",
     "base_link_cloud_filter_node": "sense", "dual_lidar_fusion_node": "sense",
     "map_route_editor.py": "aux", "map_pub": "aux", "odom_to_tf.py": "aux",
-    "reference_path_publisher.py": "aux", "goal_3d_bridge.py": "aux",
+    "reference_path_publisher.py": "aux",
     "route_recorder.py": "aux", "ros2 bag record": "aux",
 }
 LIMITS = ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS",

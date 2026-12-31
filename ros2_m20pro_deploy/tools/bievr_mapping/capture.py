@@ -182,7 +182,8 @@ def capture():
                 continue
             rate = [round((n - m) / (now - tick), 1) for n, m in zip(count, previous)]
             ready = (count[0] >= 25 and count[1] >= 400 and now - min(last) < 1.
-                     and rate[0] >= 5 and rate[1] >= 100)
+                     and rate[0] >= 5 and rate[1] >= 100 and not live.error
+                     and (HERE/'live'/'preview.json').is_file())
             free = shutil.disk_usage('/bags').free
             sample = dict(lidar=count[0], imu=count[1], lidar_hz=rate[0], imu_hz=rate[1],
                           elapsed=int(now-start), bytes=total, ready=ready,

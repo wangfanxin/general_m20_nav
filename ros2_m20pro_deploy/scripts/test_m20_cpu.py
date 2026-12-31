@@ -12,6 +12,9 @@ import m20_cpu as policy
 
 
 def test_standard_mask():
+    for name in ("start_localizer.py", "bievr_localize"):
+        assert policy.ROLES[policy.program(["python3", "/ws/" + name])] == "lio"
+    assert policy.pools(set(range(8)), "split")["lio"] == {4, 5}
     plan = policy.pools({4, 5, 6, 7}, "split")
     assert plan == dict(lio={4, 5}, planner={6}, control={7},
                         aux={4, 5, 6}, sense={4, 5, 6})

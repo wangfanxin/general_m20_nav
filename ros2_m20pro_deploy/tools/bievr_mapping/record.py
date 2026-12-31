@@ -105,7 +105,8 @@ def status():
 def target(name):
     check(NAME.fullmatch(name), '名称只能包含英文、数字、点、下划线或连字符。')
     dst = MAPS / (name + '.pcd')
-    check(not os.path.lexists(dst) and not (DATA/'routes'/(name+'.stairwell_zones.json')).exists(),
+    check(not os.path.lexists(dst) and not os.path.lexists(dst.with_suffix('.localization.json'))
+          and not (DATA/'routes'/(name+'.stairwell_zones.json')).exists(),
           '已有同名地图或楼梯标定，请换一个名字。')
     return dst
 
@@ -113,7 +114,7 @@ def target(name):
 def require_idle():
     # Read-only interlock. Never stop navigation, factory motion or an existing recorder.
     unsafe = {'scan_planner_no', 'scan_planner_nod', 'relocation_node', 'super_lio_node',
-              'mapper_front', 'mapper_live', 'mapper_graph'}
+              'mapper_front', 'mapper_live', 'mapper_graph', 'bievr_localize'}
     for p in Path('/proc').glob('[0-9]*'):
         try:
             comm = (p/'comm').read_text().strip()
@@ -165,7 +166,7 @@ def record(v):
     d = jobdir(v)
     # Only the new job and raw bag directory are writable inside this container.
     cmd = ['docker','run','--rm','--name','m20-bievr-capture','--network','host','--ipc','host',
-           '--user',f'{ROOT.stat().st_uid}:{ROOT.stat().st_gid}','--cpuset-cpus','4-7',
+           '--user',f'{ROOT.stat().st_uid}:{ROOT.stat().st_gid}','--cpuset-cpus','0-6',
            '-e','HOME=/tmp','-e','ROS_DOMAIN_ID=0','-e','RMW_IMPLEMENTATION=rmw_cyclonedds_cpp',
            '-e','CYCLONEDDS_URI=file:///mapper/cyclonedds_m20.xml',
            '-e','M20_GOS_DDS_IP=10.21.31.104','-e','JOB_ID='+v['id'],'-e','BAG_NAME='+v['bag'],
@@ -226,8 +227,21 @@ def rebuild(v):
     src = result/'bievr_loop.pcd'
     n = validate(src)
     dst = target(v['name'])
-    # Both paths are on the data partition. Linking fails atomically on a name collision.
-    os.link(src,dst)
+    # Make the profile binding visible before the PCD. Never replace an existing map.
+    if stats.get('tilt_weight', 0.) > 0.:
+        from start_localizer import digest
+        marker = dst.with_suffix('.localization.json')
+        metadata = dict(backend='bievr-gravity-v1', pcd_sha256=digest(src),
+                        profile_sha256=digest(ROOT/'mapper/m20.yaml'))
+        with marker.open('x') as f:
+            json.dump(metadata, f)
+        try:
+            os.link(src, dst)
+        except OSError:
+            marker.unlink()
+            raise
+    else:
+        os.link(src, dst)
     warnings = []
     for k, desc in [('window_gaps','时间窗缺口'), ('one_ring_group','仅一组雷达线束的窗口'),
                     ('imu_gaps_gt25ms','IMU 间隔超过 25 ms')]:
@@ -300,7 +314,17 @@ def catalog():
             f.seek(0)
             for chunk in iter(lambda: f.read(1024*1024), b''):
                 digest.update(chunk)
-        maps.append(dict(id=token, name=name, points=int(points[1]), sha256=digest.hexdigest()))
+        item = dict(id=token, name=name, points=int(points[1]), sha256=digest.hexdigest())
+        marker = MAPS/(name+'.localization.json')
+        if marker.is_file() and not marker.is_symlink():
+            try:
+                meta = read(marker)
+                if (meta.get('pcd_sha256') == item['sha256'] and meta.get('backend') == 'bievr-gravity-v1'
+                        and re.fullmatch('[0-9a-f]{64}', meta.get('profile_sha256', ''))):
+                    item['profile_sha256'] = meta['profile_sha256']
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass  # This does not change the on-board localization interlock.
+        maps.append(item)
     return dict(maps=maps)
 
 
@@ -324,6 +348,10 @@ def main(args):
     WEB.mkdir(exist_ok=True)
     with (WEB/'lock').open('a') as f:
         fcntl.flock(f,fcntl.LOCK_EX)
+        if args == ['check-idle']:
+            check(read(STATE).get('phase') not in ACTIVE and not running(), '请等待机载录制或重建结束。')
+            require_idle()
+            return dict(idle=True)
         if args[0]=='stop' and len(args)==2:
             return stop(args[1])
         if args[0]=='start' and len(args)==2:
