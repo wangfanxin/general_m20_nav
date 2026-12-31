@@ -116,7 +116,7 @@
     font-family: var(--mono);
     font-size: 11px;
     font-weight: 600;
-    max-width: 168px;
+    max-width: 210px;
     cursor: pointer;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     transition: border-color .15s, box-shadow .15s;
@@ -128,7 +128,7 @@
   }
   .map-select-wrap::after {
     content: "";
-    position: absolute; right: 9px; top: 50%; margin-top: -2px;
+    position: absolute; right: 42px; top: 50%; margin-top: -2px;
     width: 0; height: 0;
     border-left: 4px solid transparent; border-right: 4px solid transparent;
     border-top: 5px solid var(--text-2);
@@ -146,6 +146,12 @@
     justify-content: flex-start;
   }
   .tb-center::-webkit-scrollbar { display: none; }
+  @media(max-width:1550px) {
+    .tb-left .brand-title-wrap { display:none; }
+    .tb-center { flex-wrap:wrap;gap:2px 5px;max-height:52px; }
+    .tb-center .mode-chip {order:-1}
+    .tb-center .tele-pill,.tb-center .mode-chip {padding:2px 6px}
+  }
   .tele-pill {
     display: inline-flex;
     align-items: center;
@@ -911,8 +917,8 @@
   #btnPlan.ready:enabled{background:#eef5ff;color:#1e50ad;box-shadow:inset 0 0 0 1px #c5d7f7}
   #poseGuide{position:fixed;pointer-events:none;transform-origin:0 50%;height:4px;background:#c03980;z-index:100;border-radius:3px;box-shadow:0 0 0 1px white}
   #poseGuide:after{content:"";position:absolute;right:-4px;top:-5px;border-left:14px solid #c03980;border-top:7px solid transparent;border-bottom:7px solid transparent}
-  #pctOptions{display:inline-flex;align-items:center;gap:6px}
-  #pctOptions[hidden]{display:none}
+  #pickOptions,#pctOptions,.map-rotation{display:inline-flex;align-items:center;gap:6px}
+  .map-rotation[hidden],#pickOptions[hidden],#pctOptions[hidden]{display:none}
   .solid-view #rvizStatsHint{top:auto;left:12px;right:auto;bottom:10px;font-size:12px;color:#426178}
   .rviz-bar.show{flex-wrap:wrap}
   #pctPlaces{max-height:138px;overflow:auto}
@@ -1010,6 +1016,11 @@
               <span>Yaw°</span>
               <input id="initPoseYawDeg" type="number" step="15" value="0" />
             </div>
+            <div class="map-rotation" aria-label="俯视图旋转">
+              <button class="tool-btn" onclick="rotateMapView(2)" title="逆时针旋转地图 2°">↶ 左转 2°</button>
+              <button class="tool-btn map-angle" onclick="rotateMapView(0)" title="恢复原方向">0°</button>
+              <button class="tool-btn" onclick="rotateMapView(-2)" title="顺时针旋转地图 2°">↷ 右转 2°</button>
+            </div>
             <button class="tool-btn" onclick="resetView()" title="视图自动居中适配">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
               适配视角
@@ -1019,7 +1030,7 @@
           <div class="float-bar rviz-bar" id="toolBar3D">
             <select id="view3DScope" aria-label="三维楼层与楼梯" onchange="refreshModel(true)"></select>
             <select id="view3DStyle" aria-label="三维显示方式" onchange="refreshModel(true)">
-              <option value="pct">PCT 通行地面</option><option value="model">建筑模型</option><option value="solid">实体体素</option><option value="points">点云对照</option>
+              <option value="solid" selected>实体体素</option><option value="pct">PCT 通行地面</option><option value="model">建筑模型</option><option value="points">点云对照</option>
             </select>
             <label><input type="checkbox" id="cutRoof" checked onchange="refreshModel(false)">去顶</label>
             <label title="隐藏孤立体素簇，楼梯剖切时隐藏遮挡梯段的墙面。复核障碍物请关闭过滤并查看点云。"><input type="checkbox" id="prune3D" checked onchange="refreshModel(true)">去杂点</label>
@@ -1028,17 +1039,26 @@
                 aria-label="楼层显示高度" oninput="queueModelCut()"><output id="cutLabel">1.2 m</output>
             </label>
             <label hidden style="display:none"><input type="checkbox" id="box3D"></label>
-            <div id="pctOptions">
+            <div id="pickOptions">
               <button class="tool-btn" onclick="focusSelection()">聚焦选点</button>
               <button id="pctWaypoint" class="tool-btn active" onclick="setTool('waypoint')">选点</button>
               <button id="pctPose" class="tool-btn" onclick="setTool('pose')"><span class="poseText">设置起点</span></button>
+            </div>
+            <div id="pctOptions">
               <label title="下拉剖开上方遮挡，保留真实高度"><span>剖切</span><input id="pctCeiling" aria-label="隐藏上方地面" type="range" min="0" max="100" value="100" oninput="queueModelCut()"><output id="pctLevel">全高</output></label>
               <label><input id="pctWalls" type="checkbox" checked onchange="refreshModel(false)">淡墙</label>
             </div>
             <span class="dh-divider"></span>
-            <button class="tool-btn" onclick="set3DPreset('iso')">斜视</button>
-            <button class="tool-btn" onclick="set3DPreset('top')">俯视</button>
-            <button class="tool-btn" onclick="set3DPreset('side')">侧视</button>
+            <div class="map-rotation" aria-label="俯视图旋转">
+              <button class="tool-btn" onclick="rotateMapView(2)" title="逆时针旋转地图 2°">↶ 左转 2°</button>
+              <button class="tool-btn map-angle" onclick="rotateMapView(0)" title="恢复原方向">0°</button>
+              <button class="tool-btn" onclick="rotateMapView(-2)" title="顺时针旋转地图 2°">↷ 右转 2°</button>
+            </div>
+            <div id="cloudAngles" hidden>
+              <button class="tool-btn" onclick="rvizEngine.cloudPreset(.68)">斜视</button>
+              <button class="tool-btn" onclick="rvizEngine.cloudPreset(Math.PI/2)">俯视</button>
+              <button class="tool-btn" onclick="rvizEngine.cloudPreset(.04)">侧视</button>
+            </div>
             <button class="tool-btn" onclick="reset3DCamera()">适配</button>
           </div>
         </div>
@@ -1278,7 +1298,7 @@ const state = {
   poseDragWorld: null,
   lastPreflight: null,
   // 2D 视图变换与交互
-  view: { cx: 0, cy: 0, scale: 46 },
+  view: { cx: 0, cy: 0, scale: 46, rotDeg: 0 },
   panning: false,
   panStart: null,
   hoverScreen: null,
@@ -1360,19 +1380,25 @@ function getActiveRobotPose() {
 // ==============================================================================
 // 3. 2D 坐标变换与视角适配
 // ==============================================================================
+// One display rotation for both canvases. All clicks and headings stay in map coordinates.
+function viewAngle() { return state.view.rotDeg*Math.PI/180; }
+function rotateMapView(step) {
+  state.view.rotDeg=step ? (state.view.rotDeg+step+540)%360-180 : 0;
+  document.querySelectorAll(".map-angle").forEach(el=>el.textContent=state.view.rotDeg+"°");
+  control3D("pctHover").style.display="none";
+  if(state.viewMode==="3d")rvizEngine.render();else drawMap();
+}
+function viewOffset(dx,dy,units) {
+  const c=Math.cos(viewAngle()),s=Math.sin(viewAngle());
+  return [(c*dx-s*dy)*units,(-s*dx-c*dy)*units];
+}
 function worldToScreen(wx, wy) {
-  const w = mapCanvas.clientWidth, h = mapCanvas.clientHeight;
-  return [
-    w * 0.5 + (wx - state.view.cx) * state.view.scale,
-    h * 0.5 - (wy - state.view.cy) * state.view.scale,
-  ];
+  const v=state.view, [x,y]=viewOffset(wx-v.cx,wy-v.cy,v.scale);
+  return [mapCanvas.clientWidth/2+x, mapCanvas.clientHeight/2+y];
 }
 function screenToWorld(sx, sy) {
-  const w = mapCanvas.clientWidth, h = mapCanvas.clientHeight;
-  return [
-    state.view.cx + (sx - w * 0.5) / state.view.scale,
-    state.view.cy - (sy - h * 0.5) / state.view.scale,
-  ];
+  const v=state.view, [x,y]=viewOffset(sx-mapCanvas.clientWidth/2,sy-mapCanvas.clientHeight/2,1/v.scale);
+  return [v.cx+x,v.cy+y];
 }
 function resetView() {
   if (state.viewMode === "3d") {
@@ -1408,11 +1434,13 @@ function resetView() {
   const dy = Math.max(2.5, yMax - yMin);
   const w = mapCanvas.clientWidth || 900;
   const h = mapCanvas.clientHeight || 560;
-  state.view.cx = 0.5 * (xMin + xMax);
+  const ca=Math.abs(Math.cos(viewAngle())),sa=Math.abs(Math.sin(viewAngle()));
   const top=Math.min(.35*h,document.querySelector(".vp-controls-stack").offsetHeight+24);
   const bottom=Math.min(.28*h,Math.max(48,document.querySelector(".map-legend").offsetHeight+22));
-  state.view.scale = Math.max(.05, Math.min(180,(w-48)/dx,Math.max(80,h-top-bottom)/dy));
-  state.view.cy = .5*(yMin+yMax)+(top-bottom)*.5/state.view.scale;
+  state.view.scale=Math.max(.05,Math.min(180,(w-48)/(ca*dx+sa*dy),Math.max(80,h-top-bottom)/(sa*dx+ca*dy)));
+  const [ox,oy]=viewOffset(0,(bottom-top)*.5,1/state.view.scale);
+  state.view.cx=.5*(xMin+xMax)+ox;
+  state.view.cy=.5*(yMin+yMax)+oy;
   drawMap();
 }
 
@@ -2732,8 +2760,12 @@ async function renderBuilding(seq,section,fit,hint) {
 async function refreshModel(fit) {
   if (state.viewMode!=="3d") return;
   const seq=++modelRequest, section=previewSection();
+  const raw=control3D("view3DStyle").value==="points";
+  control3D("cloudAngles").hidden=!raw;
+  control3D("toolBar3D").querySelector(".map-rotation").hidden=raw;
   const isGround=control3D("view3DStyle").value==="pct";
   control3D("pctOptions").hidden=!isGround;
+  control3D("pickOptions").hidden=!isGround && control3D("view3DStyle").value!=="solid";
   control3D("view3DScope").style.display=isGround?"none":"";
   control3D("pctHover").style.display="none";
   if(isGround) {
@@ -2775,13 +2807,24 @@ async function refreshModel(fit) {
     }
   }
   const model=buildPreview(state[field],section,solid);
+  model.orbit=raw;
+  if(solid && model.count) {
+    try {
+      await loadGroundMesh(seq);
+      if(seq!==modelRequest || state.viewMode!=="3d")return;
+      model.pickable=true;
+    } catch(err) {
+      if(seq!==modelRequest)return;
+      model.pickError=err.message;
+    }
+  }
   rvizEngine.section=section;
   rvizEngine.setPointCloud(model);
   if (fit) rvizEngine.resetCamera();
   else rvizEngine.render();
   hint.textContent=model.count ? (solid ? Math.round(model.size*100)+" cm 体素 · "+
     (section.focusFlight ? "仅显示标定梯段附近的回波，关闭去杂点可看周围" : "浅蓝地面 / 深蓝墙体 / 青绿楼梯区") : "抽稀点云 · 按高程着色")+
-    "  ·  左键旋转 / 右键平移 / 滚轮缩放" : "当前剖切无数据，请切换楼层或关闭去顶";
+    (model.pickError?" · 无法选点，"+model.pickError:raw?" · 左键旋转 / 右键平移 / 滚轮缩放":"  ·  拖动平移 / 滚轮缩放") : "当前剖切无数据，请切换楼层或关闭去顶";
 }
 
 let sliceRequest=0;
@@ -2831,7 +2874,7 @@ function populateMapSelect(maps, currentName) {
     opt.value = m;
     opt.title = m;
     opt.textContent = m.replace(/^map_(\d{4})(\d{2})(\d{2})_(\d{2})_(\d{2})_(\d{2})(_clean)?\.pcd$/,
-      (_,y,mo,d,h,mi,sec,clean)=>y+"-"+mo+"-"+d+" "+h+":"+mi+":"+sec+(clean?" · 清理版":""));
+      (_,y,mo,d,h,mi,sec,clean)=>y+"-"+mo+"-"+d+" "+h+":"+mi+":"+sec+(clean?" · 净":""));
     mapSel.appendChild(opt);
   });
   if (keepVal && (maps || []).includes(keepVal)) {
@@ -3083,18 +3126,16 @@ function drawMap() {
 
   // 1) 极淡工业微网格 (#F1F5F9)
   const step = state.view.scale < 18 ? 5 : state.view.scale < 36 ? 2 : 1;
-  const [wx0, wy1] = screenToWorld(0, 0);
-  const [wx1, wy0] = screenToWorld(w, h);
+  const radius=.5*Math.hypot(w,h)/state.view.scale;
+  const {cx,cy}=state.view, wx0=cx-radius,wx1=cx+radius,wy0=cy-radius,wy1=cy+radius;
   mapCtx.strokeStyle = "#F1F5F9";
   mapCtx.lineWidth = 1;
   mapCtx.beginPath();
   for (let x = Math.floor(wx0 / step) * step; x <= wx1; x += step) {
-    const [sx] = worldToScreen(x, 0);
-    mapCtx.moveTo(sx, 0); mapCtx.lineTo(sx, h);
+    mapCtx.moveTo(...worldToScreen(x,wy0));mapCtx.lineTo(...worldToScreen(x,wy1));
   }
   for (let y = Math.floor(wy0 / step) * step; y <= wy1; y += step) {
-    const [, sy] = worldToScreen(0, y);
-    mapCtx.moveTo(0, sy); mapCtx.lineTo(w, sy);
+    mapCtx.moveTo(...worldToScreen(wx0,y));mapCtx.lineTo(...worldToScreen(wx1,y));
   }
   mapCtx.stroke();
 
@@ -3224,7 +3265,7 @@ function drawMap() {
   if (rp && !(state.runMode === "real" && isLivePoseDiverged())) {
     if (isRobotOnCurrentFloor(rp)) {
       const [sx, sy] = worldToScreen(rp.x, rp.y);
-      drawQuadrupedTopDown(mapCtx, sx, sy, rp.yaw || 0, 1.0, false);
+      drawQuadrupedTopDown(mapCtx, sx, sy, (rp.yaw || 0)+viewAngle(), 1.0, false);
     }
   } else if (state.virtualStart && isPointOnCurrentFloor(state.virtualStart)) {
     const hasStartLabelOverlap = curPts.some(p => Math.hypot(p[0] - state.virtualStart[0], p[1] - state.virtualStart[1]) < 0.3);
@@ -3244,7 +3285,7 @@ function drawMap() {
       ? Math.atan2(dyW, dxW)
       : ((parseFloat((document.getElementById("initPoseYawDeg") || {}).value || "0") || 0) * Math.PI / 180.0);
     const deg = Math.round(dragRad * 180 / Math.PI);
-    drawQuadrupedTopDown(mapCtx, x0, y0, dragRad, 1.05, true);
+    drawQuadrupedTopDown(mapCtx, x0, y0, dragRad+viewAngle(), 1.05, true);
     mapCtx.save();
     mapCtx.strokeStyle = "#059669";
     mapCtx.fillStyle = "#059669";
@@ -3701,7 +3742,7 @@ function groundModel(data, voxels, ceiling, component=null) {
     xyz:new Float32Array(pts.concat(wallPts)),colors:new Float32Array(cols.concat(wallCols)),base};
 }
 
-async function showGround(seq,fit) {
+async function loadGroundMesh(seq) {
   const hint=control3D("rvizStatsHint"),slider=control3D("pctCeiling");
   if (!state.meshData) {
     hint.textContent="正在从点云提取可通行地面…";
@@ -3725,6 +3766,11 @@ async function showGround(seq,fit) {
     control3D("trackCheck").hidden=res.headers.get("X-PCT-Track")!=="1";
     slider.value=100;
   }
+}
+async function showGround(seq,fit) {
+  const hint=control3D("rvizStatsHint"),slider=control3D("pctCeiling");
+  await loadGroundMesh(seq);
+  if(seq!==modelRequest || state.viewMode!=="3d")return;
   const data=state.meshData,walls=control3D("pctWalls").checked;
   if(walls && !state.voxels3d) {
     const result=await apiGet("/api/pointcloud_3d?solid=1");
@@ -3739,6 +3785,7 @@ async function showGround(seq,fit) {
   control3D("pctLevel").textContent=slider.value==="100"?"全高":cut.toFixed(1)+" m";
   const model=groundModel(data,walls?state.voxels3d:null,cut,groundComponent(data));
   if(!model) throw new Error("当前范围没有可选地面");
+  model.cut=cut;
   rvizEngine.section={accepts:(x,y,z)=>slider.value==="100"||z<=cut+.17};
   rvizEngine.setPointCloud(model);
   if(fit)rvizEngine.resetCamera();else rvizEngine.render();
@@ -3750,43 +3797,39 @@ async function showGround(seq,fit) {
     "灰色与起点不连通　按原始格高选点");
 }
 
-function groundHit(e, details=null, planeZ=null) {
-  const cloud=rvizEngine.cloud;
-  if(state.viewMode!=="3d" || !cloud?.pct || control3D("view3DStyle").value!=="pct")return null;
-  const rect=rvizCanvas.getBoundingClientRect(),{yaw,pitch,dist,target}=rvizEngine.cam;
-  const scale=2*Math.tan(23*Math.PI/180)/rect.height;
-  const u=(e.clientX-rect.left-rect.width/2)*scale,v=(rect.top+rect.height/2-e.clientY)*scale;
-  const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),s=Math.sin(pitch);
-  const ox=target[0]+dist*c*a,oy=target[1]+dist*c*b,oz=target[2]+dist*s;
-  const dx=-c*a-u*b-v*s*a,dy=-c*b+u*a-v*s*b,dz=-s+v*c;
-  if (dz>=-1e-5)return null;
-  if(planeZ!==null) {
-    const t=(planeZ-oz)/dz;
-    return t>.2 ? [ox+t*dx,oy+t*dy] : null;
+function canPick() {
+  const cloud=rvizEngine.cloud,style=control3D("view3DStyle").value;
+  return state.viewMode==="3d" && !!state.meshData &&
+    ((style==="pct" && cloud?.pct) || (style==="solid" && cloud?.pickable));
+}
+function groundHit(e, details=null) {
+  if(!canPick())return null;
+  const [x,y]=rvizEngine.worldAt(e);
+  const mesh=state.meshData,section=rvizEngine.section;
+  let best=-Infinity,near=.055,hit=null;
+  // Voxels are context only. Use the highest surveyed PCT tile in the visible slice.
+  const reach=Math.min(.055,1.8*rvizEngine.pixelSize());
+  for(let i=0;i<mesh.length;i+=5){
+    if(!mesh[i+4])continue;
+    const gap=Math.max(0,Math.max(Math.abs(x-mesh[i]),Math.abs(y-mesh[i+1]))-.06002);
+    if(gap>reach || gap>near)continue;
+    const z=mesh[i+2];
+    if(!section.accepts(mesh[i],mesh[i+1],z) || (gap===near && z<=best))continue;
+    if(rvizEngine.cloud.pct && z>rvizEngine.cloud.cut)continue;
+    hit=i;best=z;near=gap;
   }
-  let best=Infinity, hit=null, near=null, margin=1.8;
-  const arr=cloud.centers;
-  for(let i=0;i<arr.length;i+=3) {
-    const t=(arr[i+2]-oz)/dz;
-    if(t<=.2 || t>=best)continue;
-    const gap=Math.max(Math.abs(ox+t*dx-arr[i]),Math.abs(oy+t*dy-arr[i+1]))-.06002;
-    if(gap>0) {
-      if(gap<.055 && gap/(scale*t)<margin){margin=gap/(scale*t);near=i;}
-      continue;
-    }
-    best=t;hit=i;
+  if(hit===null)return null;
+  if(details) {
+    const component=rvizEngine.cloud.pct?rvizEngine.cloud.component:groundComponent(mesh);
+    details.disconnected=component!==null && mesh[hit+3]!==component;
   }
-  const row=hit??near;
-  if(row===null)return null;
-  if(details) details.plane=arr[row+2];
-  if(details) details.disconnected=cloud.component!==null && !cloud.connected[row/3];
-  return [arr[row],arr[row+1],cloud.pickedZ[row/3]].map(v=>Number(v.toFixed(4)));
+  return [mesh[hit],mesh[hit+1],mesh[hit+2]].map(v=>Number(v.toFixed(4)));
 }
 
 function paintPins(engine) {
   const pins=control3D("pctPins");
   pins.replaceChildren();
-  if(!engine.cloud?.pct)return;
+  if(!canPick())return;
   const {mvp:m}=engine._buildMVP(engine.canvas.width/engine.canvas.height);
   const pts=[...(robotAnchor()||state.virtualStart?[robotAnchor()||state.virtualStart]:[]),...state.pctPoints];
   if(!state.pctPoints.length && state.waypoints.length)pts.splice(0,pts.length,state.waypoints[0],state.waypoints.at(-1));
@@ -3806,7 +3849,9 @@ function paintPins(engine) {
 class Rviz3DEngine {
   constructor(canvas) {
     this.canvas = canvas;
-    this.cam = { target: [2.5, -5.0, 3.5], dist: 24, yaw: 0.72, pitch: 0.56 };
+    this.topCamera={target:[0,0,0],height:24};
+    this.cloudCamera={target:[0,0,0],height:24,yaw:-1.28,pitch:.68};
+    this.cam=this.topCamera;
     this.dragging = null;
     this.lastMouse = null;
     this.cloud = null;
@@ -3825,8 +3870,7 @@ class Rviz3DEngine {
         const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false });
         renderer.setClearColor(0xF8FAFC, 1);
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(46, 1.6, 0.1, 400);
-        camera.up.set(0, 0, 1);
+        const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,2000);
         this.three = { renderer, scene, camera, cloudObj: null, dynamicGroup: new THREE.Group() };
         scene.add(this.three.dynamicGroup);
         this.mode = "three";
@@ -3843,7 +3887,7 @@ class Rviz3DEngine {
         return;
       }
     } catch (_) {}
-    // 兜底：内置 3D 透视 Canvas2D 渲染器
+    // Top view without WebGL.
     this.ctx2d = this.canvas.getContext("2d");
     this.mode = "canvas3d";
   }
@@ -3916,6 +3960,7 @@ class Rviz3DEngine {
   setPointCloud(cloud) {
     this.initRenderer();
     this.cloud = cloud;
+    this.cam=cloud.orbit ? this.cloudCamera : this.topCamera;
     this.staticLayer = null;
     const n = cloud.xyz.length / 3;
     const cols = cloud.colors || new Float32Array(n * 3);
@@ -3934,7 +3979,7 @@ class Rviz3DEngine {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(cloud.xyz, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-      const mat = new THREE.PointsMaterial({ size: 0.16, vertexColors: true, transparent: true, opacity: 0.72 });
+      const mat = new THREE.PointsMaterial({ size: 2, sizeAttenuation:false, vertexColors: true, transparent: true, opacity: 0.72 });
       this.three.cloudObj = cloud.solid
         ? new THREE.Mesh(geo, new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}))
         : new THREE.Points(geo, mat);
@@ -3950,91 +3995,63 @@ class Rviz3DEngine {
     }
   }
 
+  pixelSize() { return this.cam.height/Math.max(this.canvas.clientHeight,1); }
+
+  cloudPreset(pitch) {
+    if(!this.cloud?.orbit)return;
+    this.cam.pitch=pitch;
+    this.cam.yaw=pitch===.68?-1.28:-Math.PI/2;
+    this.resetCamera();
+  }
+
+  axes() {
+    if(!this.cloud?.orbit) {
+      const c=Math.cos(viewAngle()),s=Math.sin(viewAngle());
+      return [[c,-s,0],[s,c,0],[0,0,1]];
+    }
+    const {yaw,pitch}=this.cam;
+    const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),s=Math.sin(pitch);
+    return [[-b,a,0],[-s*a,-s*b,c],[c*a,c*b,s]];
+  }
+
+  offset(dx,dy,scale=this.pixelSize()) {
+    const [right,up]=this.axes();
+    return right.map((v,k)=>(dx*v-dy*up[k])*scale);
+  }
+
+  worldAt(e) {
+    const r=this.canvas.getBoundingClientRect();
+    const shift=this.offset(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
+    return this.cam.target.map((v,k)=>v+shift[k]);
+  }
+
+  fitBounds(b) {
+    if(!b)return;
+    const w=Math.max(this.canvas.clientWidth,1),h=Math.max(this.canvas.clientHeight,1);
+    const span=[b.x_max-b.x_min,b.y_max-b.y_min,(b.z_max-b.z_min)||0];
+    const center=[(b.x_min+b.x_max)/2,(b.y_min+b.y_max)/2,(b.z_min+b.z_max)/2||0];
+    const [dx,dy]=this.axes().map(axis=>axis.reduce((sum,a,k)=>sum+Math.abs(a)*span[k],0));
+    const top=Math.min(.34*h,document.querySelector(".vp-controls-stack").offsetHeight+24);
+    const bottom=Math.min(.22*h,58);
+    const scale=Math.max(3/h,dx/Math.max(1,w-68),dy/Math.max(1,h-top-bottom));
+    const shift=this.offset(0,(bottom-top)/2,scale);
+    this.cam.height=scale*h;
+    this.cam.target=center.map((v,k)=>v+shift[k]);
+  }
+
   resetCamera() {
-    const z=this.section?.zone;
-    this.cam.yaw = z ? (z.x_max-z.x_min>z.y_max-z.y_min ? -1.25 : .30) : .78;
-    this.cam.pitch = this.section?.zone ? .52 : .76;
-    if(this.cloud?.building && !z) {
-      const b=this.cloud.bounds;
-      this.cam.yaw=b && b.y_max-b.y_min>b.x_max-b.x_min ? .40 : -1.19;
-      this.cam.pitch=this.section?.floor ? .70 : .46;
-    }
-    if (this.cloud && this.cloud.bounds) {
-      const b=this.cloud.bounds;
-      const aspect=this.canvas.width/Math.max(this.canvas.height,1);
-      const {pitch,yaw}=this.cam, cp=Math.cos(pitch),sp=Math.sin(pitch),cx=Math.cos(yaw),sy=Math.sin(yaw);
-      const target=[(b.x_min+b.x_max)/2,(b.y_min+b.y_max)/2,(b.z_min+b.z_max)/2];
-      const pts=this.cloud.centers || this.cloud.xyz;
-      // Perspective fit in camera coordinates. Reserve room for the toolbars.
-      let dist=4.5;
-      for(let i=0;i<pts.length;i+=3) {
-        if(pts[i]<b.x_min || pts[i]>b.x_max || pts[i+1]<b.y_min || pts[i+1]>b.y_max ||
-           pts[i+2]<b.z_min || pts[i+2]>b.z_max) continue;
-        const x=pts[i]-target[0],y=pts[i+1]-target[1],z=pts[i+2]-target[2];
-        const f=cx*x+sy*y, h=-sp*f+cp*z;
-        const d=cp*f+sp*z;
-        dist=Math.max(dist,d+Math.abs(cx*y-sy*x)/(.37*aspect),(h+.26*d)/.315,(-h+.39*d)/.335);
-      }
-      this.cam.dist=dist+2*(this.cloud.size || 0);
-      const lift=.055*this.cam.dist;
-      this.cam.target=[target[0]-sp*cx*lift,target[1]-sp*sy*lift,target[2]+cp*lift];
-    }
+    this.fitBounds(this.cloud?.bounds);
     this.render();
   }
 
-  setPreset(preset) {
-    if (preset === "iso") { this.cam.yaw = 0.78; this.cam.pitch = 0.76; }
-    else if (preset === "top") { this.cam.yaw = 0.0; this.cam.pitch = 1.48; }
-    else if (preset === "side") { this.cam.yaw = 0.0; this.cam.pitch = 0.08; }
-    this.render();
-  }
-
+  // Same orthographic projection for WebGL, fallback canvas and pin positions.
   _buildMVP(aspect) {
-    const { target, dist, yaw, pitch } = this.cam;
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const eye = [
-      target[0] + dist * cp * Math.cos(yaw),
-      target[1] + dist * cp * Math.sin(yaw),
-      target[2] + dist * sp,
-    ];
-    // LookAt (Z-up)
-    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-    const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
-    const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
-
-    const f = norm(sub(target, eye));
-    const up0 = [0, 0, 1];
-    const r = norm(cross(f, up0));
-    const u = cross(r, f);
-
-    const view = [
-      r[0], u[0], -f[0], 0,
-      r[1], u[1], -f[1], 0,
-      r[2], u[2], -f[2], 0,
-      -dot(r, eye), -dot(u, eye), dot(f, eye), 1
-    ];
-    const fov = 46 * Math.PI / 180;
-    const t = 1.0 / Math.tan(fov * 0.5);
-    const near = 0.2, far = 300;
-    const proj = [
-      t / aspect, 0, 0, 0,
-      0, t, 0, 0,
-      0, 0, (far + near) / (near - far), -1,
-      0, 0, (2 * far * near) / (near - far), 0
-    ];
-    // mvp = proj * view (column-major)
-    const out = new Float32Array(16);
-    for (let c = 0; c < 4; c++) {
-      for (let row = 0; row < 4; row++) {
-        out[c * 4 + row] =
-          proj[0 * 4 + row] * view[c * 4 + 0] +
-          proj[1 * 4 + row] * view[c * 4 + 1] +
-          proj[2 * 4 + row] * view[c * 4 + 2] +
-          proj[3 * 4 + row] * view[c * 4 + 3];
-      }
-    }
-    return { mvp: out, eye };
+    const [r,u,n]=this.axes(),v=2/this.cam.height,h=v/aspect;
+    const dot=a=>a.reduce((sum,x,k)=>sum+x*this.cam.target[k],0);
+    return {mvp:new Float32Array([
+      h*r[0],v*u[0],-.001*n[0],0, h*r[1],v*u[1],-.001*n[1],0,
+      h*r[2],v*u[2],-.001*n[2],0,-h*dot(r),-v*dot(u),.001*dot(n),1
+    ])};
   }
 
   _collectDynamicLines() {
@@ -4128,15 +4145,14 @@ class Rviz3DEngine {
     if (this.mode === "three") {
       const { renderer, scene, camera, dynamicGroup } = this.three;
       renderer.setSize(this.canvas.clientWidth, this.canvas.clientHeight, false);
-      camera.aspect = w / h;
+      const {target,height}=this.cam;
+      camera.top=height/2;camera.bottom=-camera.top;
+      camera.right=camera.top*w/h;camera.left=-camera.right;
       camera.updateProjectionMatrix();
-      const { target, dist, yaw, pitch } = this.cam;
-      camera.position.set(
-        target[0] + dist * Math.cos(pitch) * Math.cos(yaw),
-        target[1] + dist * Math.cos(pitch) * Math.sin(yaw),
-        target[2] + dist * Math.sin(pitch)
-      );
-      camera.lookAt(target[0], target[1], target[2]);
+      const [,up,normal]=this.axes();
+      camera.up.set(...up);
+      camera.position.set(...target.map((v,k)=>v+1000*normal[k]));
+      camera.lookAt(...target);
       while (dynamicGroup.children.length) {
         const obj=dynamicGroup.children[0];
         dynamicGroup.remove(obj); obj.geometry.dispose(); obj.material.dispose();
@@ -4257,7 +4273,7 @@ class Rviz3DEngine {
         const cy = mvp[1]*x + mvp[5]*y + mvp[9]*z + mvp[13];
         const cw4 = mvp[3]*x + mvp[7]*y + mvp[11]*z + mvp[15];
         if (cw4 <= 0.1) return null;
-        return [(cx / cw4 * 0.5 + 0.5) * cw, (0.5 - cy / cw4 * 0.5) * ch,cw4];
+        return [(cx / cw4 * 0.5 + 0.5) * cw, (0.5 - cy / cw4 * 0.5) * ch,-z];
       };
       if (this.cloud?.solid) {
         // Cached painter fallback when WebGL is disabled.
@@ -4337,16 +4353,15 @@ class Rviz3DEngine {
     window.addEventListener("keydown",e=>{if(e.key==="Escape")cancelPose();});
     this.canvas.addEventListener("mousedown", e => {
       hover.style.display="none";
-      if(e.button===0 && state.tool==="pose" && state.runMode==="real" && this.cloud?.pct) {
-        const detail={}, point=groundHit(e,detail);
+      if(e.button===0 && state.tool==="pose" && state.runMode==="real" && canPick()) {
+        const point=groundHit(e);
         if(!point)return showToast("请在实色地面上按住并拖动");
         this.dragging="pose";
-        this.poseDrag={x:e.clientX,y:e.clientY,point,plane:detail.plane,map:state.mapId,
-                       from:groundHit(e,null,detail.plane)};
+        this.poseDrag={x:e.clientX,y:e.clientY,point,map:state.mapId,from:this.worldAt(e)};
         return;
       }
       this.clickStart=[e.clientX,e.clientY];
-      this.dragging = e.button === 0 ? "orbit" : "pan";
+      this.dragging = e.button===0 ? (this.cloud?.orbit?"orbit":"pick") : "pan";
       this.lastMouse = [e.clientX, e.clientY];
     });
     window.addEventListener("mousemove", e => {
@@ -4363,35 +4378,32 @@ class Rviz3DEngine {
       const dx = e.clientX - this.lastMouse[0];
       const dy = e.clientY - this.lastMouse[1];
       this.lastMouse = [e.clientX, e.clientY];
-      if (this.dragging === "orbit") {
-        this.cam.yaw -= dx * 0.008;
-        this.cam.pitch = Math.max(-1.45, Math.min(1.50, this.cam.pitch + dy * 0.008));
+      if(this.dragging==="orbit" && this.cloud?.orbit) {
+        this.cam.yaw-=dx*.008;
+        this.cam.pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,this.cam.pitch+dy*.008));
       } else {
-        const panScale = this.cam.dist * 0.0018;
-        const rightX = -Math.sin(this.cam.yaw), rightY = Math.cos(this.cam.yaw);
-        this.cam.target[0] -= dx * rightX * panScale;
-        this.cam.target[1] -= dx * rightY * panScale;
-        this.cam.target[2] += dy * panScale;
+        const shift=this.offset(dx,dy);
+        this.cam.target=this.cam.target.map((v,k)=>v-shift[k]);
       }
       this.render();
     });
     window.addEventListener("mouseup", e => {
       if(this.dragging==="pose"){
-        const {x,y,point,plane,from,map}=this.poseDrag;
+        const {x,y,point,from,map}=this.poseDrag;
         cancelPose();
         if(e.button!==0 || e.target!==this.canvas || map!==state.mapId || state.tool!=="pose" ||
            !state.online || state.runMode!=="real")return;
-        const to=groundHit(e,null,plane);
+        const to=this.worldAt(e);
         if(!from || !to || Math.hypot(e.clientX-x,e.clientY-y)<8)return showToast("请拖出机器狗朝向");
         const yaw=Math.atan2(to[1]-from[1],to[0]-from[0]);
         control3D("initPoseYawDeg").value=String(yaw*180/Math.PI);
         selectPoint(point,"pose").catch(err=>showToast(err.message,true));
         return;
       }
-      const click=this.dragging==="orbit" && e.button===0 && this.clickStart && e.target===this.canvas &&
+      const click=this.dragging==="pick" && e.button===0 && this.clickStart && e.target===this.canvas &&
         Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4;
       this.dragging=null;
-      if(!click || !this.cloud?.pct)return;
+      if(!click || !canPick())return;
       const p=groundHit(e);
       if(!p)return showToast("请点在实色地面上");
       selectPoint(p,state.tool).catch(err=>showToast(err.message,true));
@@ -4400,10 +4412,10 @@ class Rviz3DEngine {
       if (state.viewMode !== "3d") return;
       e.preventDefault();
       if(this.dragging==="pose")return;
-      const old=this.cam.dist;
-      this.cam.dist=Math.max(1.8,Math.min(280,old*(e.deltaY>0?1.12:1/1.12)));
-      const hit=groundHit(e);
-      if(hit && e.deltaY<0)this.cam.target=this.cam.target.map((n,k)=>n+(hit[k]-n)*(1-this.cam.dist/old));
+      const before=this.worldAt(e);
+      this.cam.height=Math.max(1.5,Math.min(1000,this.cam.height*(e.deltaY>0?1.12:1/1.12)));
+      const after=this.worldAt(e);
+      this.cam.target=this.cam.target.map((v,k)=>v+before[k]-after[k]);
       hover.style.display="none";
       this.render();
     }, { passive: false });
@@ -4433,7 +4445,7 @@ async function showTrackCheck() {
       b.title=`估算地面 ${fmtXYZ(g.ground)} m，${g.hits} / ${g.samples} 处有机身高度回波。只移动预览视角。`;
       b.onclick=async()=>{
         if(id!==state.mapId)return;
-        if(state.viewMode!=="3d"||!rvizEngine.cloud?.pct)return showToast("请切换到 3D 选点的 PCT 通行地面");
+        if(!canPick())return showToast("请切换到实体体素或 PCT 通行地面");
         await focusSelection([g.ground]);
         showToast(`断口中点 ${fmtXYZ(g.ground)} m · 仅定位视角`);
       };
@@ -4442,8 +4454,9 @@ async function showTrackCheck() {
   } catch(err) { if(id===state.mapId)box.textContent=err.message; }
 }
 async function focusSelection(pts=state.waypoints.length ? state.waypoints : state.pctPoints){
+  if(!pts.length && robotAnchor())pts=[robotAnchor()];
   if(!pts.length)return showToast("先选一个地面点或载入路线");
-  if(!state.meshData || !rvizEngine.cloud?.pct)return;
+  if(!canPick())return;
   const data=state.meshData;
   let min=Infinity,max=-Infinity;
   for(let i=0;i<data.length;i+=5) if(data[i+4]){
@@ -4451,15 +4464,11 @@ async function focusSelection(pts=state.waypoints.length ? state.waypoints : sta
   }
   const lo=[0,1,2].map(k=>Math.min(...pts.map(p=>p[k])));
   const hi=[0,1,2].map(k=>Math.max(...pts.map(p=>p[k])));
-  control3D("pctCeiling").value=Math.ceil(100*(hi[2]+.8-min)/Math.max(.01,max-min));
-  await refreshModel(false);
-  const camera=rvizEngine.cam, span=hi.map((v,i)=>v-lo[i]);
-  const aspect=rvizCanvas.width/rvizCanvas.height;
-  camera.pitch=.87;
-  camera.yaw=span[0]>=span[1] ? -1.30 : .24;
-  camera.dist=Math.max(4.7,Math.max(span[0],span[1])*2.1/aspect+2.1,Math.min(span[0],span[1])*2.15+2.,span[2]*2.4);
-  camera.target=lo.map((v,i)=>.5*(v+hi[i]));
-  camera.target[2]+=.08*camera.dist;
+  if(rvizEngine.cloud.pct){
+    control3D("pctCeiling").value=Math.ceil(100*(hi[2]+.8-min)/Math.max(.01,max-min));
+    await refreshModel(false);
+  }
+  rvizEngine.fitBounds({x_min:lo[0]-.65,x_max:hi[0]+.65,y_min:lo[1]-.65,y_max:hi[1]+.65});
   rvizEngine.render();
 }
 async function openOfflinePreview() {
@@ -4476,7 +4485,6 @@ function reset3DCamera() {
   if(rvizEngine.cloud?.pct){control3D("pctCeiling").value=100;refreshModel(true);}
   else rvizEngine.resetCamera();
 }
-function set3DPreset(p) { rvizEngine.setPreset(p); }
 
 function updateCursorTooltip() {
   const tip = document.getElementById("cursorTooltip");
@@ -4557,8 +4565,9 @@ mapCanvas.addEventListener("mousemove", e => {
   state.hoverWorld = [wx, wy];
 
   if (state.panning && state.panStart) {
-    state.view.cx = state.panStart.cx - (mx - state.panStart.mx) / state.view.scale;
-    state.view.cy = state.panStart.cy + (my - state.panStart.my) / state.view.scale;
+    const [dx,dy]=viewOffset(mx-state.panStart.mx,my-state.panStart.my,1/state.view.scale);
+    state.view.cx=state.panStart.cx-dx;
+    state.view.cy=state.panStart.cy-dy;
     drawMap();
     return;
   }

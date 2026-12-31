@@ -60,7 +60,11 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
 <main>
  <section class="workspace">
   <div class="toolbar">
-    <div class="switch"><button id="top" class="chosen">俯视</button><button id="oblique">立体</button></div>
+    <div class="switch" aria-label="俯视图旋转">
+      <button id="left2" title="逆时针旋转地图 2°">↶ 左转 2°</button>
+      <button id="top" title="恢复原方向">0°</button>
+      <button id="right2" title="顺时针旋转地图 2°">↷ 右转 2°</button>
+    </div>
     <span class="divider"></span>
     <select id="layer" aria-label="显示高度"><option value="track">跟随当前层</option><option value="all">全部高度</option><option value="manual">手动切层</option></select>
     <label id="height" hidden><input type="range" id="slice" min="-5" max="10" step=".1" value="0"><output id="zValue"></output></label>
@@ -137,7 +141,7 @@ root.append(document.getElementById('recTemplate').content.cloneNode(true));
 const el=id=>root.getElementById(id)||document.getElementById(id);
 const canvas=el('map'), ctx=canvas.getContext('2d',{alpha:false});
 let cloud=[], trail=[], recent=[], loaded=0, poses=0, activeId='', pos=null;
-let compact=true,W=0,H=0,zoom=26,cx=0,cy=0,angle=0,tilt=false,follow=false,auto=true,drag=null;
+let compact=true,W=0,H=0,zoom=26,cx=0,cy=0,angle=0,follow=false,auto=true,drag=null;
 let bounds, bins, painting=false,centerZ=0;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function clearMap(id){
@@ -183,9 +187,9 @@ function paint(){
   const all=el('layer').value==='all';
   centerZ=el('layer').value==='manual'?Number(el('slice').value):pos?.[2]||0;
   el('zValue').textContent=centerZ.toFixed(1)+' m';
-  const ca=Math.cos(angle),sa=Math.sin(angle),k=tilt?.60:1, h=tilt?.8:0;
+  const ca=Math.cos(angle),sa=Math.sin(angle);
   if(loaded && auto) {
-    let [x1,y1,z1,x2,y2,z2]=bounds;
+    let [x1,y1,,x2,y2]=bounds;
     // Isolated distant returns should not compress the working part of the plan.
     if(compact){
       const extent=b=>{
@@ -195,13 +199,13 @@ function paint(){
       };
       [x1,x2]=extent(bins[0]);[y1,y2]=extent(bins[1]);
     }
-    const dx=x2-x1,dy=y2-y1,dz=all?(z2-z1):2.5;
+    const dx=x2-x1,dy=y2-y1;
     const rx=(x1+x2)/2,ry=(y1+y2)/2;
-    cx=ca*rx-sa*ry;cy=k*(sa*rx+ca*ry)+(all?h*((z1+z2)/2-centerZ):0);
+    cx=ca*rx-sa*ry;cy=sa*rx+ca*ry;
     zoom=clamp(Math.min((W-66)/(Math.abs(ca)*dx+Math.abs(sa)*dy+2),
-      (H-66)/(k*(Math.abs(sa)*dx+Math.abs(ca)*dy)+h*dz+2)),1,80);
+      (H-66)/(Math.abs(sa)*dx+Math.abs(ca)*dy+2)),1,80);
   }
-  if(pos && follow){cx=ca*pos[0]-sa*pos[1];cy=k*(sa*pos[0]+ca*pos[1])+h*(pos[2]-centerZ)}
+  if(pos && follow){cx=ca*pos[0]-sa*pos[1];cy=sa*pos[0]+ca*pos[1]}
   const ox=W*.5-cx*zoom,oy=H*.5+cy*zoom;
   ctx.fillStyle='#f8fbfc';ctx.fillRect(0,0,W,H);
   const step=[.25,.5,1,2,5,10,20,50,100,200].find(n=>zoom*n>=37)||200;
@@ -213,7 +217,7 @@ function paint(){
   el('scale').textContent=step+' m';el('scale').style.width=px+'px';
   el('empty').hidden=!!loaded;
   if(!loaded)return;
-  const point=(x,y,z)=>[ox+zoom*(ca*x-sa*y),oy-zoom*(k*(sa*x+ca*y)+h*(z-centerZ))];
+  const point=(x,y)=>[ox+zoom*(ca*x-sa*y),oy-zoom*(sa*x+ca*y)];
   function dots(chunks,mode) {
     const size=clamp(zoom*.115,1.45,5.5)+(mode===2?.9:0);
     ctx.fillStyle=['#bfd9df','#365974','#ef8126','#9761cf'][mode];
@@ -230,7 +234,7 @@ function paint(){
         ctx.fillStyle=['#25455c','#3c6682','#508fac','#71aabf','#a7cbd9'][band];
       }
       const x=(a[i]+.5)/8,y=(a[i+1]+.5)/8;
-      const u=ox+zoom*(ca*x-sa*y),v=oy-zoom*(k*(sa*x+ca*y)+h*dz);
+      const u=ox+zoom*(ca*x-sa*y),v=oy-zoom*(sa*x+ca*y);
       if(u>=-5&&u<W+5&&v>=-5&&v<H+5)ctx.fillRect(u-size/2,v-size/2,size,size);
     }
   }
@@ -257,7 +261,7 @@ function paint(){
   }
   if(pos && (all || Math.abs(pos[2]-centerZ)<1.45)){
     const [x,y]=point(...pos);
-    ctx.save();ctx.translate(x,y);ctx.rotate(-Math.atan2(k*Math.sin(pos[3]+angle),Math.cos(pos[3]+angle)));
+    ctx.save();ctx.translate(x,y);ctx.rotate(-pos[3]-angle);
     ctx.beginPath();ctx.arc(0,0,16,0,2*Math.PI);ctx.fillStyle='#0ea38a38';ctx.fill();
     ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-8,-8);ctx.lineTo(-5,0);ctx.lineTo(-8,8);ctx.closePath();
     ctx.fillStyle='#047362';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.fill();ctx.stroke();ctx.restore();
@@ -277,28 +281,28 @@ function magnify(rate,x=0,y=0){
 canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0014),e.offsetX-W/2,e.offsetY-H/2)};
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
-  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,cx,cy,e.shiftKey||e.button===2];
+  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,cx,cy];
 };
 canvas.onpointermove=e=>{
   if(!drag)return;
   const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
-  if(drag[5]){
-    const delta=dx*.008;angle=drag[2]+delta;
-    if(!auto&&!follow){
-      const k=tilt?.6:1;
-      cx=drag[3]*Math.cos(delta)-drag[4]/k*Math.sin(delta);
-      cy=drag[3]*k*Math.sin(delta)+drag[4]*Math.cos(delta);
-    }
-  } else {track(false);cx=drag[3]-dx/zoom;cy=drag[4]+dy/zoom}
+  track(false);cx=drag[2]-dx/zoom;cy=drag[3]+dy/zoom;
   draw();
 };
 canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
-canvas.title='拖动平移 · 滚轮缩放 · 右键拖动旋转';
+canvas.title='俯视 · 拖动平移 · 滚轮缩放';
 el('fit').onclick=fit;el('follow').onclick=()=>track(!follow);
 el('in').onclick=()=>magnify(1.4);el('out').onclick=()=>magnify(1/1.4);
-for(const key of ['top','oblique'])el(key).onclick=()=>{
-  tilt=key==='oblique';angle=tilt?-.4:0;
-  el('top').classList.toggle('chosen',!tilt);el('oblique').classList.toggle('chosen',tilt);fit();
+for(const [key,step] of [['left2',2],['top',0],['right2',-2]])el(key).onclick=()=>{
+  const deg=step?(Math.round(angle*180/Math.PI)+step+540)%360-180:0;
+  const next=deg*Math.PI/180,delta=next-angle;
+  if(!auto&&!follow) {
+    const c=Math.cos(delta),s=Math.sin(delta);
+    [cx,cy]=[c*cx-s*cy,s*cx+c*cy];
+  }
+  angle=next;
+  el('top').textContent=deg+'°';
+  draw();
 };
 el('layer').onchange=()=>{
   el('height').hidden=el('layer').value!=='manual';el('slice').value=pos?.[2]||0;draw();
