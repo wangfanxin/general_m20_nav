@@ -19,6 +19,7 @@ Step 1 prior-map relocalization & unified Mode 3 3D reference-path navigation la
 
 import os
 import subprocess
+import sys
 import yaml
 
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
@@ -186,6 +187,13 @@ def _setup(context):
     if is_real:
         if os.path.isfile(planner_m20_yaml):
             planner_param_files.append(planner_m20_yaml)
+        # Resolve the same per-machine footprint as the editor and the bridge.
+        sys.path.insert(0, os.path.normpath(os.path.join(scan_share, "../../lib/scan_planner")))
+        try:
+            from m20_pct import PLAN_HALF_WIDTH
+        finally:
+            sys.path.pop(0)
+        planner_param_files.append({"grid_map.double_cylinder_radius": PLAN_HALF_WIDTH})
 
         topics = real_cfg.get("topics", {})
         loc_backend = (

@@ -2433,6 +2433,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         "recorder_enabled": recorder is not None,
                         "pct_strategy": "wide" if app_state.planning_cache.desktop else "offline",
                         "walking_envelope": app_state.planning_cache.envelope._asdict(),
+                        "plan_half_width_m": PLAN_HALF_WIDTH,
+                        "guard_half_width_m": GUARD_HALF_WIDTH,
                         "pcd_path": app_state.pcd_path,
                         "pcd_name": os.path.basename(app_state.pcd_path) if app_state.pcd_path else "",
                         "num_points": int(len(app_state.points)),

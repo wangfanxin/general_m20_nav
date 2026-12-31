@@ -45,7 +45,7 @@ int index_of(float x) { return int(std::round(x / res)); }
 #include "terrain_cost.h"
 
 void build(size_t count, float free_height, float clearance) {
-  check(clearance >= .25f && clearance <= .33f, "invalid planning half width");
+  check(clearance >= .18f && clearance <= .33f, "invalid planning half width");
   check(free_height >= .65f && free_height <= preferred_height, "invalid walking clearance");
   check(count > 0 && count <= 10000000, "invalid point count");
   auto hits = read_array<Hit>(count);

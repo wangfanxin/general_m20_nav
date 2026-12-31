@@ -17,20 +17,32 @@ import numpy as np
 import yaml
 
 
-def _plan_half_width():
+def _half_widths():
+    """Use only machine-local calibration, never a route or browser override."""
+    path = os.environ.get("M20_FOOTPRINT_FILE")
+    if not path and Path("/ws/data/footprint.json").is_file():
+        path = "/ws/data/footprint.json"
+    if path:
+        data = json.loads(Path(path).read_text())
+        measured = float(data["measured_half_width_m"])
+        plan = float(data["plan_half_width_m"])
+        guard = float(data["guard_half_width_m"])
+        if not (0 < measured <= plan <= guard <= .33 and plan >= .18):
+            raise ValueError("外廓、规划和实时检查半宽配置无效，请核对 footprint.json（米）")
+        return plan, guard
+
     here = Path(__file__).resolve().parent
     config = here.parent / "config" / "planner_m20.yaml"
     if not config.is_file():
         config = here.parents[1] / "share" / "scan_planner" / "config" / "planner_m20.yaml"
     params = yaml.safe_load(config.read_text())["scan_planner_node"]["ros__parameters"]
     width = float(params["grid_map.double_cylinder_radius"])
-    if not .25 <= width <= GUARD_HALF_WIDTH:
+    if not .25 <= width <= .33:
         raise ValueError("M20 规划半宽超出允许范围")
-    return width
+    return width, .33
 
 
-GUARD_HALF_WIDTH = .33  # Independent swept-body veto, including tracking allowance.
-PLAN_HALF_WIDTH = _plan_half_width()
+PLAN_HALF_WIDTH, GUARD_HALF_WIDTH = _half_widths()
 
 RES = 0.12
 PREFERRED_HEIGHT = .80

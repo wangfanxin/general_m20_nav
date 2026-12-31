@@ -1848,6 +1848,20 @@ def test_pct_local_estimate_flat_ramp_and_layers():
                     assert not MAP_EDITOR.gait_zones(result,.50)
 
 
+def test_machine_half_widths(tmp_path, monkeypatch):
+    from m20_pct import _half_widths
+    config = tmp_path/"footprint.json"
+    monkeypatch.setenv("M20_FOOTPRINT_FILE", str(config))
+    widths = dict(measured_half_width_m=.16, plan_half_width_m=.18, guard_half_width_m=.22)
+    config.write_text(json.dumps(widths))
+    assert _half_widths() == (.18, .22)
+    for bad in (dict(measured_half_width_m=.21), dict(guard_half_width_m=.17),
+                dict(plan_half_width_m=.17), dict(plan_half_width_m=math.nan)):
+        config.write_text(json.dumps({**widths, **bad}))
+        with pytest.raises(ValueError):
+            _half_widths()
+
+
 def test_m20_envelope_requires_local_verification(tmp_path,monkeypatch):
     from m20_pct import machine_envelope, UNCALIBRATED
     config = tmp_path/"walking.json"

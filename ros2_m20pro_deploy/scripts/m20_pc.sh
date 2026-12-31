@@ -245,6 +245,10 @@ cmd_editor() {
   if [[ -f "$envelope" && -z "${M20_CLEARANCE_FILE:-}" ]]; then
     export M20_CLEARANCE_FILE="$envelope"
   fi
+  local footprint="${envelope%/*}/footprint.json"
+  if [[ -f "$footprint" && -z "${M20_FOOTPRINT_FILE:-}" ]]; then
+    export M20_FOOTPRINT_FILE="$footprint"
+  fi
   export M20_DESKTOP_PLANNER="${M20_DESKTOP_PLANNER:-1}"
   export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
   exec "${cmd[@]}"
