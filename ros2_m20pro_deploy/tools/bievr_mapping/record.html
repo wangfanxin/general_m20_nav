@@ -83,7 +83,7 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
    <div class="zoom"><button id="in" aria-label="放大">+</button><button id="out" aria-label="缩小">−</button></div>
    <div class="float" id="coords" title="BIEVR 首次有效机身位姿为原点，Z 为相对起点的高差">X —　 Y —　 Z —</div>
   </div>
-  <div class="legend"><label><input type="checkbox" id="walls" checked>历史点云</label><label title="最近约 8 秒首次观测到的体素"><input type="checkbox" id="added">新增覆盖</label><label><input type="checkbox" id="scan" checked>当前扫描</label><label><input type="checkbox" id="route" checked>轨迹</label><span class="grow"></span><span id="scale"></span></div>
+  <div class="legend"><label><input type="checkbox" id="walls" checked>本次累计点云</label><label title="最近约 8 秒首次观测到的体素"><input type="checkbox" id="added">新增覆盖</label><label><input type="checkbox" id="scan" checked>当前扫描</label><label><input type="checkbox" id="route" checked>轨迹</label><span class="grow"></span><span id="scale"></span></div>
  </section>
  <aside>
   <section id="control">
@@ -308,8 +308,25 @@ new ResizeObserver(resize).observe(el('viewport'));
 
 const phases={starting:'启动中',recording:'录制中',closing:'正在封包',rebuilding:'正在建图',checking:'校验中',done:'已保存',error:'任务中断'};
 let state={},online=false,replay=false,busy='',timer=0,warning='',lastUpdate=0,lagging=false;
-const recording=()=>['starting','recording'].includes(state.phase);
-const active=()=>recording()||['closing','rebuilding','checking'].includes(state.phase);
+const recording=(s=state)=>['starting','recording'].includes(s.phase);
+const active=(s=state)=>recording(s)||['closing','rebuilding','checking'].includes(s.phase);
+// GOS keeps the most recent completed job in current.json, even after reboot.
+// Only a job seen running here should present a completion card on this page.
+function standby({available,free_gib,bags,login_warning,sync_error,track_warning}){
+  return {phase:'idle',available,free_gib,bags,login_warning,sync_error,track_warning};
+}
+function receiveTask(next,action){
+  const observed=next.id && (next.id===state.id || action==='start' || action==='rebuild');
+  const previewId=active(next)&&!next.replay ? next.id : '';
+  if(previewId!==activeId)clearMap(previewId);
+  if(previewId)append(next);
+  delete next.cloud;delete next.trail;delete next.recent;
+  if(!previewId)delete next.preview;
+  return next.phase==='done'&&!observed ? standby(next) : next;
+}
+function dismissResult(){
+  if(state.phase==='done')state=standby(state);
+}
 const stamp=()=>{const d=new Date();return 'map_'+new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,19).replaceAll('-','').replaceAll(':','_').replace('T','_')};
 function label(id,v){el(id).textContent=v}
 function fmt(t){return [Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')}
@@ -358,17 +375,20 @@ function render(){
   label('download',copying?'正在下载…':s.local_file?'打开分层地图':'重试下载并打开');
   el('download').disabled=(!online&&!s.local_file)||!!pending;
   el('recOpen').classList.toggle('capturing',recording());
-  label('syncState',s.phase!=='done'?'':s.local_file?'已同步到顶部地图列表 · '+s.local_file:'文件已保存在机器狗上，等待同步');
+  label('syncState',s.phase!=='done'?'':s.local_file?'已同步到地图规划 · '+s.local_file:'文件已保存在机器狗上，等待同步');
   let msg='';
   if(recording())msg=frozen?'这是断开前的状态，重连确认后再操作。':
     s.live_error?'仍在保存原始数据。':!p?.poses || s.elapsed<4?'保持静止至少 3 秒，等待重力对齐和首帧预览。':
     !s.ready?'传感器接收异常，请检查雷达与 IMU。':
-    p.age>3||s.queued>=8?'机载建图正在追赶，当前画面有延迟。':'雷达、IMU 和实时建图已就绪。';
+    p.age>3||s.queued>=8?'机载建图正在追赶，当前画面有延迟。':'雷达、IMU 和实时建图已就绪。可平稳行走和转弯，中途无需定点停留。';
   if(s.phase==='closing')msg='正在保存原包并处理最后几帧。';
   if(s.phase==='rebuilding')msg=s.optimizing?'检测重访并进行四自由度回环优化。':
     (s.replay?'用原包重建':'实时数据不完整，自动用原包重建')+' · '+(s.windows||0)+' 个时间窗';
   if(s.phase==='checking')msg='正在校验地图和传感器时间窗。';
   if(s.phase==='done')msg=(s.points||0).toLocaleString()+' 点 · '+(s.loops?s.loops+' 条有效回环':'未检出可靠回环，保留原轨迹');
+  if(s.phase==='done' && typeof s.gravity_applied==='boolean')
+    msg+=' · '+(s.gravity_applied?'整图重力校正 '+Number(s.gravity_tilt_deg).toFixed(3)+'°':'未追加整图重力校正')+
+         '（'+s.gravity_blocks+' 个区域）';
   if(s.phase==='error')msg='机载录包目录 '+s.bag;
   label('detail',msg);
   let note=warning || s.login_warning || s.sync_error || s.track_warning || s.error || (online&&!s.available?'GOS 建图组件不完整。':'') ||
@@ -383,7 +403,7 @@ function render(){
     '重建会保留原包和旧地图。':'跟随时尽量错开雷达视线。回程补扫无人遮挡的门口、拐角和楼梯平台。结束后优化回环，不会自动切换导航地图。');
   label('mode',loaded?(frozen?'画面冻结 · 等待重连':recording()?(s.live_error||p?.age>3?'预览暂停':
     loaded<p?.voxels?'正在补齐历史点云':'BIEVR · 实时建图'):'录制轨迹 · 回环前'):'等待数据');
-  label('emptyTitle',flow?(s.replay?'正在重建历史录包':'等待 BIEVR 输出'):'准备接收机载点云');
+  label('emptyTitle',flow?(s.replay?'正在重建历史录包':'等待 BIEVR 输出'):s.phase==='done'?'地图已保存':'等待开始录制');
   label('emptyDesc',!online?'连接机器狗自带 Wi-Fi，登录 GOS 后开始录制。':
     s.phase==='done'?'可打开已保存的地图，或开始新的录制。':s.replay&&flow?'回环优化完成后可下载分层地图。':'开始录制后显示累计点云、当前扫描和行走轨迹。');
   label('coords',pos?'X '+pos[0].toFixed(2)+'　Y '+pos[1].toFixed(2)+'　Z '+pos[2].toFixed(2)+' m':'X —　 Y —　 Z —');
@@ -424,11 +444,9 @@ async function run(action,body={}){
       if(action==='forget')warning='已清除本机保存的 GOS 和 NOS 密码。下次连接时请重新输入。';
     }else{
       online=!!next.connected;lagging=false;lastUpdate=Date.now();
-      if(next.id!==activeId)clearMap(next.id);
-      append(next);
-      delete next.cloud;delete next.trail;delete next.recent;
-      const changed = next.local_file && next.local_file!==state.local_file;
-      state=next;
+      const previousFile=state.local_file;
+      state=receiveTask(next,action);
+      const changed=state.local_file && state.local_file!==previousFile;
       if(changed || next.synced_maps?.length || action==='sync'){
         await refreshMapList(false);
         if(next.synced_maps?.length)showToast('已同步到地图列表 · '+next.synced_maps.join('、'));
@@ -444,8 +462,8 @@ async function run(action,body={}){
       if(online || a==='connect' || a==='forget'){run(a,b);return}
     }
     if(online && (!view.hidden || active())){
-      const backlog=state.preview && (loaded<state.preview.voxels||poses<state.preview.poses);
-      const requestMap=!view.hidden && (recording()||backlog);
+      const backlog=activeId && state.preview && (loaded<state.preview.voxels||poses<state.preview.poses);
+      const requestMap=!view.hidden && activeId && (recording()||backlog);
       const delay=view.hidden?2000:backlog?80:recording()?600:active()?1400:7000;
       timer=setTimeout(()=>requestMap?run('preview',{id:state.id,offset:loaded,pose:poses}):run('status'),delay);
     }
@@ -463,12 +481,12 @@ el('refresh').onclick=()=>run('sync');
 el('btnRefreshMaps').addEventListener('click',()=>{ if(online && !active())run('sync') });
 view.addEventListener('viewchange',()=>{
   if(!view.hidden){
-    resize();
+    dismissResult();render();resize();
     if(!busy)run('status');
   } else if(!active()) clearTimeout(timer);
 });
-el('new').onclick=()=>{replay=false;warning='';render()};
-el('old').onclick=()=>{replay=true;warning='';render()};
+el('new').onclick=()=>{dismissResult();replay=false;warning='';render()};
+el('old').onclick=()=>{dismissResult();replay=true;warning='';render()};
 el('name').placeholder=stamp();
 el('start').onclick=()=>{
   const name=el('name').value.trim()||el('name').placeholder;

@@ -53,13 +53,33 @@ def console(tmp_path, monkeypatch):
         thread.join(2.)
 
 
+def test_shared_bievr_job_and_rebuild_interlock(console, monkeypatch):
+    post, calls = console
+    current = dict(ok=True, phase="idle", available=True, id="job")
+    def recorder(*args):
+        if args!=("status",):
+            calls.append(args)
+        return current
+    monkeypatch.setattr(hub,"bievr",recorder)
+    assert post("mode1/start",map_name="new") == (200,True)
+    assert calls[-1]==("start","new")
+    current.update(phase="recording")
+    assert post("mode2/start",pcd="site.pcd")== (409,False)
+    assert post("mode1/stop")== (200,True)
+    assert calls[-1]==("stop","job")
+    current.update(phase="rebuilding")
+    assert post("mode2/start",pcd="site.pcd",live=True)==(409,False)
+    assert post("mode1/start",map_name="other")== (409,False)
+    assert calls[-1]==("stop","job")
+
+
 def test_default_preview_and_explicit_pose(console):
     post, calls = console
     assert post("mode2/start", pcd="site.pcd") == (200, True)
     assert calls == [["nav-dryrun", "--pcd", "site.pcd", "--gait", "flat", "--port", "8088", "--stair-up-vx", "0.40"]]
     assert post("mode2/start", pcd="site.pcd", live=True, init_pose="1,2,3,0,0,-90") == (200, True)
-    assert calls[1] == ["nos", "stop"]
-    assert calls[2][0] == "nav-live" and calls[2][-1] == "1.0,2.0,3.0,0.0,0.0,-90.0"
+    assert calls[1:3] == [["nav-check-mode"],["nos", "stop"]]
+    assert calls[3][0] == "nav-live" and calls[3][-1] == "1.0,2.0,3.0,0.0,0.0,-90.0"
     assert post("mode2/start", pcd="site.pcd") == (409, False)
 
 
@@ -80,20 +100,29 @@ def test_invalid_and_removed_actions_do_not_switch_modes(console, monkeypatch):
     assert calls == [["map-stop"]]
 
 
+def test_manual_mode_does_not_stop_factory_planner(console,monkeypatch):
+    post,calls = console
+    monkeypatch.setattr(hub, "run_gos", lambda args,timeout: (1,"manual_override"))
+    assert not post("mode2/start", pcd="site.pcd", live=True)[1]
+    assert not calls
+
+
 def test_two_planners_never_started_together(console, monkeypatch):
     post, calls = console
     monkeypatch.setattr(hub, "nos_planner_status", lambda: "active")
     assert not post("mode2/start", pcd="site.pcd", live=True)[1]
-    assert calls == [["nos", "stop"]]
+    assert calls == [["nav-check-mode"],["nos", "stop"]]
     monkeypatch.setattr(hub, "run_gos", lambda *args, **kwargs: (1, "failed"))
     assert not post("stop_all")[1]
-    assert calls == [["nos", "stop"]]
+    assert calls == [["nav-check-mode"],["nos", "stop"]]
 
 
 def test_editor_matches_profile_map_and_actual_bridge(monkeypatch):
     state = dict(profile="mapping-nav", online=True, pcd_name="site.pcd",
                  live=dict(bridge_alive=True, bridge_status=dict(dryrun=True)))
     monkeypatch.setattr(request, "urlopen", lambda *a, **kw: io.BytesIO(json.dumps(state).encode()))
+    assert not hub.check_editor_ready("site.pcd", False)  # stale editor
+    state["pct_strategy"] = "wide"
     assert hub.check_editor_ready("site.pcd", False)
     assert not hub.check_editor_ready("site.pcd", True)
     assert not hub.check_editor_ready("old.pcd", False)
@@ -107,11 +136,13 @@ def test_nav_timeout_only_restores_nos_after_confirmed_stop(console, monkeypatch
 
     def timed_out(args, timeout):
         calls.append(args)
+        if args[0] == "nav-check-mode":
+            return 0, "ok"
         if args[0] == "nav-live":
             raise subprocess.TimeoutExpired(args, timeout)
         return stop_rc, "stopping"
 
     monkeypatch.setattr(hub, "run_gos", timed_out)
     assert not post("mode2/start", pcd="site.pcd", live=True)[1]
-    assert calls[0] == ["nos", "stop"] and calls[1][0] == "nav-live"
-    assert calls[2:] == ([["stop"]] if stop_rc else [["stop"], ["nos", "start"]])
+    assert calls[:2] == [["nav-check-mode"],["nos", "stop"]] and calls[2][0] == "nav-live"
+    assert calls[3:] == ([["stop"]] if stop_rc else [["stop"], ["nos", "start"]])

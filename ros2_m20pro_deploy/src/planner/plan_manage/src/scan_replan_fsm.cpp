@@ -49,7 +49,22 @@ namespace scan_planner
     route_.setFlatMode(flat_follow_odom_z_);
     route_.setGoalTolerance(goal_tolerance_);
     if (ordered_route_)
+    {
       result_pub_ = node_->create_publisher<std_msgs::msg::String>("planning/route_status", 10);
+      // Cancellation can arrive before its Path or after a replacement Path.
+      // A cutoff cancels the former without touching a newer operator request.
+      cancel_sub_ = node_->create_subscription<std_msgs::msg::Int64>(
+          "/m20/cancel_through", 10, [this](std_msgs::msg::Int64::ConstSharedPtr msg) {
+            if (msg->data <= cancelled_through_) return;
+            cancelled_through_ = msg->data;
+            if (have_target_ && route_stamp_ <= cancelled_through_)
+            {
+              flat_stamp_ = 0;
+              climb_ready_until_ = -1.;
+              endRoute("CONTROL_LOST");
+            }
+          });
+    }
     replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_replan", -1.0);
     no_replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_no_replan", -1.0);
     planning_horizon_ = load_parameter<double>(node_, "fsm.planning_horizon", -1.0);
@@ -443,6 +458,9 @@ namespace scan_planner
       return;
     }
 
+    if (ordered_route_ && cancelled_through_ > 0 &&
+        rclcpp::Time(msg->header.stamp).nanoseconds() <= cancelled_through_)
+      return;
     std::vector<Eigen::Vector3d> waypoints;
     std::string path_error;
     // The editor already resamples flat segments. Keep close corner anchors

@@ -113,6 +113,9 @@ if [ "$doBuild" = "full" ]; then
   echo "[GOS] Running full ROS 2 build..."
   ./scripts/m20_gos.sh build
 elif [ "$doBuild" = "fast" ]; then
+  if [ -d "`$WS/m20-bievr" ]; then
+    bash tools/pct_preprocess/build_gos.sh
+  fi
   echo "[GOS] Running incremental build (super_lio + scan_planner)..."
   docker exec "`$CONTAINER" bash -lc 'source /opt/ros/humble/setup.bash && cd /ws/SCAN-Planner-Ros2 && MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --symlink-install --executor sequential --packages-select super_lio scan_planner --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DRMW_IMPLEMENTATION=rmw_cyclonedds_cpp'
 fi

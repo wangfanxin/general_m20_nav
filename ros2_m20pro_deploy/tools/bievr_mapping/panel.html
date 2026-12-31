@@ -10,6 +10,7 @@
 #recTools[hidden], #recView[hidden], body.recording-view .tb-center { display:none }
 #recView { position:fixed; z-index:25; inset:54px 0 0; overflow:auto }
 body.recording-view .app>.workspace { visibility:hidden }
+body.recording-view .map-select-wrap { display:none!important }
 #recTools .badge { color:#546c80; display:flex; align-items:center; gap:6px; font-weight:600; white-space:nowrap }
 #recTools .badge:before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor }
 #recTools .ok { color:#047565 }
@@ -18,11 +19,27 @@ body.recording-view .app>.workspace { visibility:hidden }
 #recTools button.primary { color:white; background:#047565; border-color:#047565 }
 #recTools button:disabled { opacity:.6 }
 #mapSelect { max-width:196px }
+#navSession { width:min(470px,90vw); color:#20334b; background:white; padding:22px; border:0; border-radius:14px; box-shadow:0 14px 60px #17283d30 }
+#navSession::backdrop { background:#0d213663 }
+#navSession h3 { margin:0 0 12px }
+#navSession p { font-size:14px; line-height:1.65; margin:10px 0 }
+#navSession label { font-size:13px; display:block; margin:10px 0 }
+#navSession button,#robotWindow button { font:600 13px var(--sans); cursor:pointer; border-radius:8px; padding:9px 12px; border:1px solid #cbd5e1; background:#fff; color:#16425e }
+#navSession button:disabled,#robotWindow button:disabled { opacity:.45; cursor:wait }
+#navSession .connect { background:#047565; color:white; border-color:#047565 }
+#navSession .live { color:#b42318; border-color:#efb9b1 }
+#navSession section { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px }
+#navNotice { color:#98490a; white-space:pre-wrap }
+#robotWindow:not([hidden]) { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; background:#10243d }
+#robotWindow header { padding:5px 12px; display:flex; align-items:center; gap:8px; font:600 13px var(--sans); color:white }
+#robotWindow header span { margin-right:auto }
+#robotWindow header button { padding:5px 10px }
+#robotWindow iframe { width:100%; flex:1; border:0; background:white }
 .map-select-wrap::after { right:42px }
 @media(max-width:1250px){.tb-left .brand-title-wrap{display:none}}
 @media(max-width:995px){.tb-left .brand-logo{display:none} #mapSelect{max-width:136px} #recTools .badge{font-size:0;gap:0}}
 @media(max-width:790px){#workModes button{padding:7px 8px} .topbar{padding:0 7px;gap:5px} #mapSelect{max-width:103px} .tb-left{gap:5px}}
-@media(max-width:690px){body.recording-view .map-select-wrap{display:none!important}.tb-center{display:none} #recTools .badge{display:none} #workModes button{font-size:11px}}
+@media(max-width:690px){.tb-center{display:none} #recTools .badge{display:none} #workModes button{font-size:11px}}
 </style>
 <nav id="workModes" aria-label="控制台页面">
   <button type="button" id="editorOpen" aria-pressed="true">地图规划</button>
@@ -30,6 +47,25 @@ body.recording-view .app>.workspace { visibility:hidden }
 </nav>
 <div id="recTools" hidden><span class="badge" id="network">未连接 GOS</span><button type="button" id="connect" class="primary">连接机器狗</button></div>
 <section id="recView" aria-label="实时录制地图" hidden></section>
+<dialog id="navSession">
+  <button id="closeNav" style="float:right">返回</button>
+  <h3>机载导航</h3>
+  <p id="navSelected"></p>
+  <p>在建图原点按原朝向停稳后启动。机载端根据当前定位重新选点规划，离线航点不会自动下发。断线后可重连，关闭页面不会停止任务。</p>
+  <label><input id="navRemember" type="checkbox" checked> 使用本机保存的 GOS 登录</label>
+  <label><input id="navNos" type="checkbox" checked> 本机记住 NOS 登录，用于暂停原厂规划</label>
+  <section>
+    <button id="joinNav">重连已有任务</button><button id="dryNav" class="connect">启动空跑</button>
+    <button id="liveNav" class="live">实机接管…</button>
+  </section>
+  <section><button id="stopNav">结束机载导航…</button></section>
+  <p id="navNotice" role="status"></p>
+</dialog>
+<section id="robotWindow" hidden>
+  <header><span id="navMode"></span><button id="retryNav">重连</button>
+  <button id="backNav">返回桌面 · 任务继续</button><button id="quitNav">结束导航…</button></header>
+  <iframe title="机载地图规划与执行" referrerpolicy="no-referrer"></iframe>
+</section>
 <script>
 (() => {
   const view = document.getElementById('recView');
@@ -39,6 +75,61 @@ body.recording-view .app>.workspace { visibility:hidden }
   const select = document.getElementById('mapSelect');
   const editor = document.querySelector('.app > .workspace');
   const title = document.title;
+  const byId = id => document.getElementById(id);
+  const dialog=byId('navSession'), robot=byId('robotWindow'), frame=robot.querySelector('iframe');
+  const notice=byId('navNotice');
+  byId('btnModeReal').onclick=()=>{
+    byId('navSelected').textContent='本地地图 · '+(select.value||'未选择');
+    notice.textContent='首次使用建议空跑，确认定位和保护范围。';
+    dialog.showModal();
+  };
+  byId('closeNav').onclick=()=>dialog.close();
+  byId('backNav').onclick=()=>{
+    robot.hidden=true;
+    frame.src='about:blank';
+    byId('btnModeReal').click();
+  };
+  let pending=false;
+  dialog.oncancel=e=>{ if(pending) e.preventDefault(); };
+  async function navigation(action) {
+    if(pending) return;
+    const live=action==='nav-live', start=live||action==='nav-dryrun';
+    if(start && state.sim.running) return notice.textContent='请先结束离线仿真。';
+    if(live && !confirm('实机接管会暂停 NOS 原厂规划。请确认已在建图原点停稳，遥控器已选导航模式，底盘处于 RL(17)，有人手持遥控器和急停。切回常规模式将中断任务，切回导航后需重新下发。确认接管？')) return;
+    if(action==='nav-stop' && !confirm('请先用遥控器确保机器狗已停稳。确认结束当前 GOS 导航？原厂规划需要在录制页单独恢复。')) return;
+    pending=true;
+    const controls=document.querySelectorAll('#navSession button,#robotWindow button');
+    controls.forEach(el=>el.disabled=true);
+    notice.textContent=live?'正在检查机载任务和 NOS 状态…':'正在连接机载端…';
+    try {
+      const resp=await fetch('/api/record/'+action,{method:'POST',
+        headers:{'Content-Type':'application/json','X-M20-Recorder':'1'},
+        body:JSON.stringify({map_id:state.mapId,remember:byId('navRemember').checked,
+          remember_nos:byId('navNos').checked,confirm_idle:action!=='nav-join',confirm_chassis:live})});
+      const data=await resp.json();
+      if(!data.ok) throw new Error(data.error||'未确认机载状态。');
+      if(action==='nav-stop') {
+        if(!robot.hidden) { robot.hidden=true; frame.src='about:blank'; dialog.showModal(); }
+        notice.textContent=data.notice;
+        return;
+      }
+      byId('navMode').textContent=(data.dryrun?'机载空跑 · 不驱动底盘':'实机接管 · 断网后可能继续执行')+' · '+data.map;
+      frame.src=data.url;
+      robot.hidden=false;
+      dialog.close();
+    } catch(e) {
+      const msg=e.message+(live?' 如已暂停 NOS，请先核实并结束机载任务，再到录制页恢复。':'');
+      if(robot.hidden) notice.textContent=msg;
+      else byId('navMode').textContent=msg;
+    } finally {
+      pending=false;
+      controls.forEach(el=>el.disabled=false);
+    }
+  }
+  byId('retryNav').onclick=byId('joinNav').onclick=()=>navigation('nav-join');
+  byId('dryNav').onclick=()=>navigation('nav-dryrun');
+  byId('liveNav').onclick=()=>navigation('nav-live');
+  byId('quitNav').onclick=byId('stopNav').onclick=()=>navigation('nav-stop');
   document.querySelector('.map-select-wrap').before(document.getElementById('workModes'));
   document.querySelector('.tb-right').before(tools);
   function switchView(show, writeHistory=true) {

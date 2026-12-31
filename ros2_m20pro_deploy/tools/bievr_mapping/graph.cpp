@@ -1,4 +1,5 @@
 #include "graph.hpp"
+#include "map_refine.hpp"
 #include <filesystem>
 #include <sstream>
 #include <iostream>
@@ -6,13 +7,6 @@
 #include <tuple>
 using namespace m20;
 namespace fs = std::filesystem;
-struct Key {
-  int64_t ns;
-  Pose odom, ref;
-  bool match;
-  double length;
-  Cloud pts;
-};
 Pose getPose(std::istream& s) {
   double x, y, z, a, b, c, d;
   s >> x >> y >> z >> a >> b >> c >> d;
@@ -101,9 +95,11 @@ void savePose(std::ostream& o, const Pose& p) {
 }
 int main(int argc, char** argv) try {
   const bool free_attitude = argc == 4 && std::string(argv[3]) == "--se3";
+  const bool audit = argc == 4 && std::string(argv[3]) == "--audit";
+  const bool refine = audit || (argc == 4 && std::string(argv[3]) == "--refine");
   const bool compare = argc == 5 && std::string(argv[3]) == "--compare-range";
-  if (argc != 3 && !free_attitude && !compare)
-    throw std::runtime_error("usage: mapper_graph KEYFRAME_DIR NEW_MAP_DIR [--se3 | --compare-range METRES]");
+  if (argc != 3 && !free_attitude && !compare && !refine)
+    throw std::runtime_error("usage: mapper_graph KEYFRAME_DIR NEW_MAP_DIR [--se3 | --compare-range METRES | --refine | --audit]");
   double range = 0;
   if (compare) {
     size_t consumed = 0;
@@ -176,6 +172,11 @@ int main(int argc, char** argv) try {
            << angle(post) << '\n';
   }
   report.close();
+  // Apply a single change of world frame after all loop checks. A common
+  // frame rotation is not per-key drift and must not count toward max_shift.
+  const auto alignment = refine ? alignGravity(argv[1],keys,adjusted) : Alignment{};
+  auto finalPoses=adjusted;
+  if (alignment.applied) for (auto& p:finalPoses) p=alignment.transform*p;
   auto poses = output(dir / "keyposes.csv");
   poses << std::fixed << std::setprecision(9)
         << "id,ns,length,x,y,z,qx,qy,qz,qw,ox,oy,oz,oqx,oqy,oqz,oqw,has_ref,rx,ry,rz,rqx,rqy,rqz,"
@@ -191,7 +192,7 @@ int main(int argc, char** argv) try {
       throw std::runtime_error("large correction, inspect loops.csv");
     poses << i << ',' << k.ns << ',' << k.length;
     savePose(poses, odom[i]);
-    savePose(poses, adjusted[i]);
+    savePose(poses, finalPoses[i]);
     poses << ',' << int(k.match);
     savePose(poses, k.ref);
     poses << '\n';
@@ -219,13 +220,29 @@ int main(int argc, char** argv) try {
     std::cerr << name << " " << map.m.size() << " voxels\n";
   };
   make("bievr.pcd", 0);
-  if (accepted)
+  auto stats = output(dir / "summary.txt");
+  if (refine) {
+    if (audit) make("raw_loop.pcd",1);
+    CleanMap cleaned;
+    cleaned.accumulate(keys,finalPoses);
+    if (audit) write_pcd(dir/"aligned.pcd",cleaned.all);
+    cleaned.filter(keys,finalPoses);
+    if (audit) write_pcd(dir/"debody.pcd",cleaned.exportCloud(true));
+    write_pcd(dir/"bievr_loop.pcd",cleaned.exportCloud());
+    constexpr double degrees=180./3.141592653589793;
+    stats << "gravity_samples " << alignment.samples << "\ngravity_blocks " << alignment.blocks
+          << "\ngravity_applied " << int(alignment.applied)
+          << "\ngravity_tilt_deg " << alignment.tilt*degrees
+          << "\ngravity_spread_deg " << alignment.spread*degrees
+          << "\nsource_voxels " << cleaned.all.m.size()
+          << "\nshort_voxels " << cleaned.suspect << "\nnear_removed " << cleaned.body
+          << "\nother_removed " << cleaned.transient << "\n";
+  } else if (accepted)
     make("bievr_loop.pcd", 1);
   else
     fs::copy_file(dir / "bievr.pcd", dir / "bievr_loop.pcd");
   if (shared > 1) make("reference_odom.pcd", 2);
   if (compare) make("range_comparison.pcd", accepted ? 1 : 0, range);
-  auto stats = output(dir / "summary.txt");
   if (compare) stats << "comparison_range_m " << range << "\n";
   stats << "dof " << (free_attitude ? 6 : 4) << "\n";
   stats << "keys " << keys.size() << "\nref_keys " << shared << "\nlength_m " << keys.back().length

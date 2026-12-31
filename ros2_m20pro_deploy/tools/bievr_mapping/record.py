@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One on-demand BIEVR mapping worker. All commands have a fixed scope on this GOS."""
 import base64
+import csv
 import fcntl
 import hashlib
 import json
@@ -106,6 +107,7 @@ def target(name):
     check(NAME.fullmatch(name), '名称只能包含英文、数字、点、下划线或连字符。')
     dst = MAPS / (name + '.pcd')
     check(not os.path.lexists(dst) and not os.path.lexists(dst.with_suffix('.localization.json'))
+          and not os.path.lexists(dst.with_suffix('.bievr.json'))
           and not (DATA/'routes'/(name+'.stairwell_zones.json')).exists(),
           '已有同名地图或楼梯标定，请换一个名字。')
     return dst
@@ -200,6 +202,30 @@ def validate(path):
     return n
 
 
+def publish(src, dst, token):
+    """Commit the PCD last. Both readers see the same calibrated prior and track."""
+    from start_localizer import digest
+    with (src.parent/'keyposes.csv').open() as f:
+        xyz = [[round(float(row[k]), 4) for k in ('ox','oy','oz')] for row in csv.DictReader(f)]
+    check(len(xyz) >= 3, '有效轨迹过短。')
+    sha = digest(src)
+    created = []
+    try:
+        for suffix, obj in (
+                ('.bievr.json', dict(id=token, sha256=sha, xyz=xyz)),
+                ('.localization.json', dict(backend='bievr-gravity-v1', pcd_sha256=sha,
+                                             profile_sha256=digest(ROOT/'mapper/m20.yaml')))):
+            path = dst.with_suffix(suffix)
+            with path.open('x') as f:
+                created.append(path)
+                json.dump(obj, f, allow_nan=False)
+        os.link(src, dst)
+    except Exception:
+        for path in created:
+            path.unlink()
+        raise
+
+
 def rebuild(v):
     name = 'web_'+v['id']
     live = jobdir(v)/'live'
@@ -227,21 +253,10 @@ def rebuild(v):
     src = result/'bievr_loop.pcd'
     n = validate(src)
     dst = target(v['name'])
-    # Make the profile binding visible before the PCD. Never replace an existing map.
-    if stats.get('tilt_weight', 0.) > 0.:
-        from start_localizer import digest
-        marker = dst.with_suffix('.localization.json')
-        metadata = dict(backend='bievr-gravity-v1', pcd_sha256=digest(src),
-                        profile_sha256=digest(ROOT/'mapper/m20.yaml'))
-        with marker.open('x') as f:
-            json.dump(metadata, f)
-        try:
-            os.link(src, dst)
-        except OSError:
-            marker.unlink()
-            raise
-    else:
-        os.link(src, dst)
+    check(stats.get('tilt_weight', 0.) > 0. and 'gravity_applied' in graph
+          and 'near_removed' in graph and 'other_removed' in graph,
+          '建图版本或重力约束不匹配，未发布地图。请检查 mapper_front 和 mapper_graph。')
+    publish(src, dst, v['id'])
     warnings = []
     for k, desc in [('window_gaps','时间窗缺口'), ('one_ring_group','仅一组雷达线束的窗口'),
                     ('imu_gaps_gt25ms','IMU 间隔超过 25 ms')]:
@@ -249,7 +264,9 @@ def rebuild(v):
             warnings.append(f'{desc} {int(stats[k])} 处')
     warning = '，'.join(warnings) + '。使用前请核对点云。' if warnings else ''
     store(v,phase='done',file=dst.name,points=n,loops=int(graph['loops']),windows=int(stats['windows']),
-          warning=warning)
+          warning=warning, gravity_applied=bool(graph['gravity_applied']),
+          gravity_blocks=int(graph['gravity_blocks']), gravity_tilt_deg=graph['gravity_tilt_deg'],
+          near_removed=int(graph['near_removed']), other_removed=int(graph['other_removed']))
 
 
 def worker(token):

@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 UPSTREAM = 'https://github.com/ethz-asl/BIEVR-LIO.git'
 REV = 'c604b70c762ac160ea89296c74f870d0b2287bfe'
 PAYLOAD = ('build.sh gos.sh deps.sha256 m20.yaml capture.py record.py '
-           'cyclonedds_m20.xml front.cpp graph.cpp graph.hpp cloud.hpp '
+           'cyclonedds_m20.xml front.cpp graph.cpp graph.hpp cloud.hpp map_refine.hpp '
            'icp.hpp preview.hpp gravity.hpp gravity.patch test_gravity.cpp test_graph.py '
            'localize.cpp start_localizer.py').split()
 

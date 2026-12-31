@@ -298,6 +298,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
         "-r", f"cloud:={cloud_topic}",
         "-r", f"/m20/climb_ready:={ns}/climb_ready",
         "-r", f"/m20/flat_cruise:={ns}/flat_cruise",
+        "-r", f"/m20/cancel_through:={ns}/cancel_through",
         "-r", f"initial_path:={path_topic}",
         "-r", f"planning/route_status:={ns}/route_status",
         "-r", f"planning/bspline:={bspline_topic}",
@@ -348,7 +349,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
                   "-p", f"stair_map_file:={args.pcd}", "-p", f"stair_map_frame:={frame_id}",
                   "-p", f"stair_body_height:={body_height}", "-p", f"stair_up_vx:={up_vx}",
                   "-p", f"max_vy:={max_vy}", "-p", f"max_vyaw:={max_vyaw}"]
-        for topic in ("/initial_path", "/m20/climb_ready", "/m20/flat_cruise", "/m20/execution_hold", "/m20/pct_profile_check",
+        for topic in ("/initial_path", "/m20/climb_ready", "/m20/flat_cruise", "/m20/execution_hold", "/m20/pct_profile_check", "/m20/cancel_through",
                       "/m20/bridge_status", "/m20/editor_estop", "/MOTION_STATE", "/MOTION_INFO",
                       "/HES_STATUS", "/NAV_CMD", "/GAIT"):
             bridge.extend(["-r", f"{topic}:={ns}/{topic.split('/')[-1]}"])

@@ -128,6 +128,12 @@ bool Astar::Search(const Eigen::Vector3i& start, const Eigen::Vector3i& goal, do
       const double dz = directed ? (neighbor_node->ele-current_node->ele)/resolution_ : diff[0];
       tentative_g = current_node->g + std::sqrt(dz*dz + diff[1]*diff[1] + diff[2]*diff[2]) + step_cost;
       if (directed) {
+        // Ordinary cell costs are softened on the desktop. Price a large
+        // measured transition separately, even on a fitted plane. At the
+        // largest permissible step prefer a detour of up to one body width.
+        const double rise = std::abs(neighbor_node->height-current_node->height);
+        const double excess = std::max(0., rise-kLowRise)/(kMaxStep-kLowRise);
+        tentative_g += turn_radius_m*excess/resolution_;
         if (current_node->parent) {
           const int dy=current_node->idx[1]-current_node->parent->idx[1];
           const int dx=current_node->idx[2]-current_node->parent->idx[2];
@@ -164,7 +170,7 @@ bool Astar::Search(const Eigen::Vector3i& start, const Eigen::Vector3i& goal, do
 int Astar::DecideLayer(const Node* from, int row, int col) const {
   for (int layer = 0; layer < max_layers_; ++layer) {
     const Node& next = grid_map_[layer][row][col];
-    if (next.cost <= cost_threshold_ && std::abs(next.height - from->height) <= .225)
+    if (next.cost <= cost_threshold_ && std::abs(next.height - from->height) <= kMaxStep)
       return layer;
   }
   return -1;

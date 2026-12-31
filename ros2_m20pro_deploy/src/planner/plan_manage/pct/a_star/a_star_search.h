@@ -38,6 +38,9 @@ using MultiLayerGridMap = std::vector<std::vector<std::vector<Node>>>;
 
 class Astar {
  public:
+  static constexpr double kLowRise = .12;
+  static constexpr double kMaxStep = .225;
+
   Astar(const HeuristicType h_type = kDiagonal) : h_type_(h_type) {
   }
   ~Astar() = default;

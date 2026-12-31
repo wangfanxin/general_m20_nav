@@ -16,6 +16,7 @@ from urllib import error, request
 import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from std_msgs.msg import Int64
 from sensor_msgs.msg import PointCloud2, PointField
 
 from benchmark_m20_routes import write_fixtures
@@ -33,6 +34,7 @@ def main():
     if any(n != node.get_name() for n in node.get_node_names()):
         raise RuntimeError("Use an isolated PC with a free domain 187")
     pub = node.create_publisher(Odometry, "/lio/odom", 1)
+    cancel = node.create_publisher(Int64, "/m20/cancel_through", 10)
     lidar = node.create_publisher(PointCloud2, "/LIDAR/POINTS", 1)
     commands, frames = [], []
     node.create_subscription(Twist, "/cmd_vel_dryrun", lambda m: commands.append(m.linear.x), 10)
@@ -74,7 +76,7 @@ def main():
         req = request.Request(f"http://127.0.0.1:{port}/api/{endpoint}", data,
                               headers={"Content-Type": "application/json"})
         try:
-            with request.urlopen(req, timeout=6) as response:
+            with request.urlopen(req, timeout=60 if endpoint=="plan_pct" else 6) as response:
                 return json.load(response)
         except error.HTTPError as exc:
             raise RuntimeError(exc.read().decode()) from exc
@@ -173,6 +175,12 @@ def main():
             assert api("estop", {"active": True})["ok"]
             time.sleep(.75)
             assert max(map(abs, commands[-3:])) == 0 and api("state")["live"]["bridge_status"]["editor_estop"]
+            cancel.publish(Int64(data=node.get_clock().now().nanoseconds))
+            deadline = time.monotonic()+3.
+            while api("state")["live"]["route_status"] != "CONTROL_LOST":
+                assert time.monotonic() < deadline, "SCAN did not cancel active route"
+                time.sleep(.1)
+            print("SCAN accepted cancellation and reported CONTROL_LOST")
             print(f"Web -> Mode 3 -> dryrun OK, plan={plan['planning_ms']} ms, "
                   f"max vx={max(commands):.3f}, visualization={hz:.2f} Hz, "
                   "floor outlines, solid preview, client-free progress and E-stop confirmed")

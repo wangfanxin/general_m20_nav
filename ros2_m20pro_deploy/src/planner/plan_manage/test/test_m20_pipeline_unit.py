@@ -1072,10 +1072,10 @@ def test_pct_cannot_cut_diagonally_through_obstacles():
 
 def test_http_no_bypass_for_imported_path(tmp_path):
     sent = []
-    status = dict(guard_reason="", motion_state=17, dryrun=False)
+    status = dict(guard_reason="", motion_state=17, dryrun=False,usage_mode=1,control_session="current")
     fake = types.SimpleNamespace(
         publish_path=lambda wps, **kw: sent.append(wps) or 1,
-        confirm_profile=lambda wps,zones,bh: not status.update(
+        confirm_profile=lambda wps,zones,bh,session: not status.update(
             pct_profile_id=MAP_EDITOR.profile_id(wps,zones,bh)),
         get_live_state=lambda: dict(robot_pose=dict(x=0., y=0., z=0.5), odom_alive=True,
                                     bridge_alive=True, planner_subscribers=1, bridge_status=status))
@@ -1085,9 +1085,9 @@ def test_http_no_bypass_for_imported_path(tmp_path):
     app.points = np.column_stack((x.ravel(), y.ravel(), x.ravel()*0))
     app.planning_cache = MAP_EDITOR.PlanningCache(app.points)
     srv = MAP_EDITOR.create_http_server(app, host="127.0.0.1", port=0)
-    def submit():
+    def submit(session="current"):
         url = f"http://127.0.0.1:{srv.server_port}/api/publish_path"
-        data = json.dumps(dict(waypoints=[ZERO, [2., 0., 0.]], force=True)).encode()
+        data = json.dumps(dict(waypoints=[ZERO, [2., 0., 0.]], force=True,control_session=session)).encode()
         try:
             with request.urlopen(request.Request(url, data, {"Content-Type": "application/json"}), timeout=3) as r:
                 return json.load(r)
@@ -1097,6 +1097,10 @@ def test_http_no_bypass_for_imported_path(tmp_path):
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     try:
+        assert not submit("old")["ok"]
+        status["usage_mode"] = 0
+        assert not submit()["ok"]
+        status["usage_mode"] = 1
         assert submit()["ok"]
         status["guard_reason"] = "cloud_timeout"
         assert not submit()["ok"]
@@ -1224,6 +1228,61 @@ def test_aos_status_and_manual_takeover_latch():
     assert bridge.estop_wait_new_path
     status({"ControlUsageMode": True})
     assert monitor.reason(101.) == "aos_status_timeout"
+
+
+def test_manual_between_ticks_revokes_velocity_gait_and_delayed_path():
+    now = BRIDGE.time.monotonic()
+    m = BRIDGE.ModeMonitor()
+    sent = []
+    m._update(1,0,now)
+    old = m.snapshot(now)[2]
+    assert m.publish(old,lambda:sent.append("drive"))
+    b = object.__new__(BRIDGE.TwistToNavCmdBridge)
+    ns = types.SimpleNamespace
+    b.mode_monitor = m
+    b.control_session=b.route_session=old
+    b.motion_state=17
+    b.has_motion_info=True
+    b.motion_info_mono=now
+    b.editor_estop_active=b.soft_estop_active=b.hard_estop_active=False
+    b.stair_body_height=.50
+    b.stair_map=None
+    b.map_frame="world"
+    b.zone_adaptive_mode=True
+    b.guard=GUARD.CollisionGuard()
+    b.gait_sm=ns(reset_for_new_rl_session=lambda:sent.append("reset"))
+    b.guard_pub=ns(publish=lambda v:sent.append(("hold",v.data)))
+    b.cancel_pub=ns(publish=lambda v:sent.append(("cancel",v.data)))
+    b.get_logger=lambda:ns(warning=lambda note:None,info=lambda note:None)
+    b.get_clock=lambda:ns(now=lambda:ns(nanoseconds=12*10**9))
+    b._path_seq=1
+    b.spline_stamp_ns=b.path_stamp_ns=10**10
+    b.current_out=b.latest_cmd=(.4,0.,0.)
+    b.has_cmd=True
+    b.odom_jump_fault=False
+    m._update(0,0,now)
+    assert not m.publish(old,lambda:sent.append("drive"),lambda:sent.append("zero"))
+    m._update(1,0,now)
+    assert not m.publish(old,lambda:sent.append("gait"))
+    assert not b._control_gate(now)
+    assert b.estop_wait_new_path and not b.has_cmd and b.control_interrupted
+    assert sent==["drive","reset",("hold",True),("cancel",10**10)]
+    assert not b.route_session and b.current_out==(0.,0.,0.)
+    pts=[[0.,0.,0.],[1.,0.,0.]]
+    def preflight(session):
+        b._profile_callback(ns(data=json.dumps(dict(points=pts,frame_id="world",control_session=session))))
+    path=ns(header=ns(frame_id="world",stamp=ns(sec=12,nanosec=0)),
+            poses=[ns(pose=ns(position=ns(x=x,y=y,z=z))) for x,y,z in pts])
+    preflight(old)
+    b._initial_path_callback(path)
+    assert not b.route_session and b.estop_wait_new_path
+    preflight(b.control_session)
+    path.header.stamp.nanosec=1
+    b._initial_path_callback(path)
+    assert b.route_session==m.snapshot(now)[2]!=old and not b.estop_wait_new_path
+    assert b.awaiting_spline and not b.has_cmd
+    m._update(1,0,now+1.2)
+    assert b.route_session != m.snapshot(now+1.2)[2]
 
 
 def test_bridge_requires_fresh_path_spline_and_command_after_stop():

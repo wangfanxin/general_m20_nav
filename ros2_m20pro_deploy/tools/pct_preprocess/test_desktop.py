@@ -184,6 +184,98 @@ def test_level_curve_keeps_pins_and_never_bridges_missing_support(tmp_path):
     assert planner._level_candidate(path,editor.execution_route_error,[160]) is None
 
 
+def test_corridor_cost_keeps_guard_and_topology():
+    t = editor.PlanningCache(scene("straight",1.6,.017)[0],envelope=editor.DESKTOP).pct()
+    before = t.single_field()
+    field = t.single_field(balance=True)
+    np.testing.assert_array_equal(np.delete(before,3,axis=1),np.delete(field,3,axis=1))
+    soft = (before[:,3]>0)&(before[:,3]<20)
+    guard = before[:,3]>=32
+    assert soft.any() and guard.any()
+    np.testing.assert_allclose(field[soft,3],before[soft,3]/8)
+    np.testing.assert_allclose(field[guard,3],before[guard,3],atol=1e-5)
+    np.testing.assert_array_equal(before,t.single_field())
+
+
+def test_clearance_preference_keeps_support_and_saturates():
+    t = editor.PlanningCache(scene("straight",2.,.017)[0],envelope=editor.DESKTOP).pct()
+    fields = [t.single_field(balance=True,preference=mode)
+              for mode in ("balanced","compact","wide")]
+    base, compact, wide = fields
+    for field in fields[1:]:
+        np.testing.assert_array_equal(np.delete(field,3,axis=1),np.delete(base,3,axis=1))
+    distance = t.cells[:,13]
+    outside = distance>editor.GUARD_HALF_WIDTH+2*editor.RES
+    assert outside.any() and np.any(wide[:,3]>base[:,3])
+    assert np.any(compact[:,3]<base[:,3])
+    np.testing.assert_array_equal(wide[outside,3],base[outside,3])
+    with pytest.raises(ValueError):
+        t.single_field(balance=True,preference="unknown")
+
+
+@pytest.mark.parametrize('angle',[0.,31.,83.,167.])
+def test_shifted_passage_and_solid_barrier(angle):
+    # No privileged hallway axis or altitude. Same configuration for a
+    # traversable door and for a closed wall on either side of the origin.
+    a = np.deg2rad(angle)
+    rot = np.array([[np.cos(a),np.sin(a),0.],[-np.sin(a),np.cos(a),0.],[0.,0.,1.]])
+    def move(p):
+        return (np.asarray(p) @ rot + [-4.2,2.3,1.6]).astype("f")
+    for width in (1.4,0.):
+        xyz,_,start,end,_ = scene("diagonal",width,.017)
+        cache = editor.PlanningCache(move(xyz),envelope=editor.DESKTOP)
+        t = cache.pct()
+        taps = move([start,(*end,-.5)]).tolist()
+        field = t.single_field(balance=True,preference="wide")
+        if not width:
+            with pytest.raises(ValueError):
+                t.profiles(taps,field=field)
+            continue
+        _,path = t.profiles(taps,field=field)
+        stats = {}
+        assert not editor.execution_route_error(cache,path,stats)
+        assert not stats["near_guard"]
+
+
+def test_relaxation_keeps_pins_and_refuses_a_shortcut_through_a_wall(tmp_path):
+    cache,_ = desktop(tmp_path,"straight",2.)
+    planner = cache.desktop
+    planner.wide = True
+    x = np.arange(.24,3.24,.24)
+    p = np.c_[x,.08*np.cos(np.pi*np.arange(len(x))),np.full_like(x,-.5)]
+    p[[0,-1],1] = 0.
+    q = planner._relax(p,editor.execution_route_error)
+    np.testing.assert_array_equal(q[[0,-1]],p[[0,-1]])
+    assert pct_global._variation(q)<pct_global._variation(p)
+    # A central chord would pass within the guard of the obstacle.
+    planner.cache = editor.PlanningCache(np.vstack((cache.points,[1.5,.30,-.05])),
+                                         envelope=editor.DESKTOP)
+    assert not planner._acceptable(q,p,editor.execution_route_error)
+
+
+def test_chord_across_long_drifting_floor_and_obstacle(tmp_path):
+    # More than 30 m long and over 22 cm of gradual Z change.
+    x,y = np.mgrid[-1.:42.:.10,-1.5:1.51:.10].reshape(2,-1)
+    xyz = np.c_[x,y,-.008*x].astype("f")
+    s = np.linspace(0.,40.,101)
+    path = np.c_[s,.30*np.sin(s*np.pi/5.),-.008*s]
+    planner = pct_global.DesktopPlanner(editor.PlanningCache(xyz),tmp_path/"unused","")
+    check = editor.execution_route_error
+    trial = planner._straighten(path,check,[300])
+    np.testing.assert_allclose(trial[:,1],0.,atol=1e-6)
+    np.testing.assert_array_equal(trial[:,2],path[:,2])
+    np.testing.assert_array_equal(trial[[0,-1]],path[[0,-1]])
+    # Off-centre hit enters only the 33 cm guard on the chord.
+    obstacle = [2.5,-.30,.4]
+    planner.cache = editor.PlanningCache(np.vstack((xyz,obstacle)).astype("f"))
+    stats = {}
+    assert not check(planner.cache,trial,stats) and stats["near_guard"]
+    detour = planner._straighten(path,check,[300])
+    assert not check(planner.cache,detour,stats) and not stats["near_guard"]
+    assert not planner.cache.pct().supported(detour)
+    assert pct_global._variation(detour)<pct_global._variation(path)
+
+
 def _island_cloud(side, rise, *, stairs=False):
     i,j = np.mgrid[-24:25,-16:17].reshape(2,-1)
     layer = np.clip(1+i//3,0,4) if stairs else ((i>=0)&(i<side)&(j>=0)&(j<side))

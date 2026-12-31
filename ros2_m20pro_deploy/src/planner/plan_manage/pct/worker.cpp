@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace {
-constexpr float res = .12f, dh = .40f, step = .225f;
+constexpr float res = .12f, dh = .40f, step = Astar::kMaxStep;
 constexpr float preferred_height = .80f;
 const float stand = 1.2f*res*std::tan(.40f);
 struct Hit { float x, y, z; };
@@ -20,8 +20,11 @@ struct Surface {
   float x, y, z, cost, component, reference_z, other_cost, observed;
   float patch, floor_z;
   float search_z, search_cost, bump;
+  // Truncated obstacle distance and cost before wall inflation. Independent
+  // channels avoid mistaking a step or low ceiling for a nearby wall.
+  float distance, terrain;
 };
-static_assert(sizeof(Surface)==13*sizeof(float));
+static_assert(sizeof(Surface)==15*sizeof(float));
 struct Column {
   std::vector<Hit> points;
   std::vector<float> ground;
@@ -154,12 +157,12 @@ void build(size_t count, float free_height, float clearance) {
       const int id=nodes.size();
       check(id<2000000,"tomogram exceeds 2M surfaces");
       nodes.push_back({float(x),float(y),z,cost,0,z,std::min(48.f,inflation+penalty),
-                       inferred?0.f:1.f,0,z,z,penalty,0});
+                       inferred?0.f:1.f,0,z,z,penalty,0,std::sqrt(near2),0});
       col.nodes.push_back(id);
       parent.push_back(id);
       for (auto adj : {&at(x-1,y), &at(x,y-1)})
         for (int j : adj->nodes)
-          if (std::abs(double(z)-nodes[j].z)<=.225) {
+          if (std::abs(double(z)-nodes[j].z)<=Astar::kMaxStep) {
             const int a=root(j), b=root(id);
             parent[std::max(a,b)]=std::min(a,b);
           }
@@ -295,15 +298,15 @@ void search(size_t n, size_t k, bool refine, float turn_radius=0) {
 }
 int main(int argc,char**argv) try {
   check(argc>=2,"missing PCT operation");
-  if (std::string(argv[1])=="build-v6" && argc==5)
+  if (std::string(argv[1])=="build-v7" && argc==5)
     build(std::stoull(argv[2]),std::stof(argv[3]),std::stof(argv[4]));
-  else if (argc==5 && std::string(argv[1])=="directed-v1") {
+  else if (argc==5 && std::string(argv[1])=="directed-v2") {
     const float turn_radius=std::stof(argv[4]);
     check(turn_radius>0 && turn_radius<=1,"invalid turn radius");
     search(std::stoull(argv[2]),std::stoull(argv[3]),true,turn_radius);
   }
-  else if (argc==4 && (std::string(argv[1])=="search-v5" || std::string(argv[1])=="refine-v3"))
-    search(std::stoull(argv[2]),std::stoull(argv[3]),std::string(argv[1])=="refine-v3");
+  else if (argc==4 && (std::string(argv[1])=="search-v6" || std::string(argv[1])=="refine-v4"))
+    search(std::stoull(argv[2]),std::stoull(argv[3]),std::string(argv[1])=="refine-v4");
   else throw std::runtime_error("unknown PCT operation");
   return 0;
 } catch(const std::exception& e) {

@@ -42,6 +42,73 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/planner/plan_m
 import map_route_editor as editor
 
 
+def test_publish_binds_map_track_and_profile_without_overwrite(tmp_path, monkeypatch):
+    monkeypatch.setattr(record,'ROOT',tmp_path)
+    (tmp_path/'mapper').mkdir()
+    (tmp_path/'mapper/m20.yaml').write_text('profile')
+    (tmp_path/'keyposes.csv').write_text('ox,oy,oz\n0,0,0\n1,0,0\n2,0,0\n')
+    src,dst=tmp_path/'cloud.pcd',tmp_path/'field.pcd'
+    src.write_bytes(b'pcd')
+    record.publish(src,dst,'0123456789abcdef')
+    track=json.loads(dst.with_suffix('.bievr.json').read_text())
+    marker=json.loads(dst.with_suffix('.localization.json').read_text())
+    assert dst.samefile(src) and track['xyz'][-1]==[2.,0.,0.]
+    assert marker['pcd_sha256']==track['sha256']==hashlib.sha256(b'pcd').hexdigest()
+    another=tmp_path/'other.pcd'
+    another.with_suffix('.localization.json').write_text('old')
+    with pytest.raises(FileExistsError):
+        record.publish(src,another,'1111111111111111')
+    assert not another.exists() and not another.with_suffix('.bievr.json').exists()
+    assert another.with_suffix('.localization.json').read_text()=='old'
+
+
+def test_nav_requires_explicit_mode_current_map_and_idle(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    d=desktop.DesktopRecorder(tmp_path)
+    d.secret='fixture'
+    seen=[]
+    body=dict(map_id='current',confirm_idle=True)
+    cache=SimpleNamespace(map_id='current',desktop=SimpleNamespace(digest='sha'))
+    monkeypatch.setattr(d,'_editor_url',lambda:'http://127.0.0.1:18089')
+    monkeypatch.setattr(d,'_nav_command',lambda a:seen.append(a))
+    monkeypatch.setattr(d,'_restore',lambda remember,pause=False: seen.append(('NOS',pause)))
+    status=dict(ok=True,phase='recording',idle=True,maps=[])
+    monkeypatch.setattr(d,'_run',lambda a:status)
+    response=dict(profile='mapping-nav',online=True,pct_strategy='wide',pcd_name='site.pcd',
+                  live=dict(bridge_alive=True,bridge_status=dict(dryrun=True)))
+    class Fake:
+        def open(self,url,timeout):
+            import io
+            return io.StringIO(json.dumps(response))
+    monkeypatch.setattr(desktop.urllib.request,'build_opener',lambda *a:Fake())
+    def call(action,b=body):
+        return d.request(action,b,current=cache)
+    try:
+        for action in ('nav-stop','nav-dryrun','nav-live'):
+            with pytest.raises(ValueError):
+                call(action,{})
+        with pytest.raises(ValueError):
+            call('nav-live')
+        with pytest.raises(RuntimeError):
+            call('nav-stop')
+        status.update(phase='done')
+        with pytest.raises(ValueError):
+            call('nav-dryrun')
+        status.update(maps=[dict(name='site',sha256='sha',profile_sha256='profile')],idle=False)
+        with pytest.raises(RuntimeError):
+            call('nav-live',dict(body,confirm_chassis=True))
+        assert call('nav-join')['ok'] and not seen
+        status.update(idle=True)
+        assert call('nav-dryrun')['dryrun'] and seen[0][:3]==['nav-dryrun','--pcd','site.pcd']
+        response['live']['bridge_status']['dryrun']=False
+        assert not call('nav-live',dict(body,confirm_chassis=True))['dryrun']
+        assert seen[1]==('NOS',True) and seen[2][0]=='nav-live'
+        assert call('nav-stop')['ok'] and seen[3]==['stop']
+    finally:
+        d._close()
+        d.session.cleanup()
+
+
 def test_remember_after_connection_and_forget(tmp_path, monkeypatch):
     saved, prompts = {}, []
     def vault(action, value='', *, nos=False):

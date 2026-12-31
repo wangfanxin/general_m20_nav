@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Offline PCT candidate generation. The editor owns the final safety checks."""
+"""Shared desktop and GOS PCT solver. The editor owns the final safety checks."""
 import copy
 import json
 import logging
@@ -15,13 +15,34 @@ import threading
 import numpy as np
 
 from . import archive
-from m20_pct import RES, gait_zones
+from m20_pct import GUARD_HALF_WIDTH, RES, gait_zones
 
 
 HERE = Path(__file__).resolve().parent
 NATIVE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache")/"m20-pct/navigation/planner-v1"
+ONBOARD = HERE.parents[1]/"build/m20_pct_runtime/planner-v1"
+if ONBOARD.is_file():
+    NATIVE = ONBOARD
 LOCK = threading.Lock()
 _build_attempted = False
+
+
+def _solver_env():
+    # Keep the factory GTSAM and its matching Boost libraries confined
+    # to the solver subprocess. ROS and BIEVR have independent ABIs.
+    env = os.environ.copy()
+    env.pop("LD_LIBRARY_PATH", None)
+    if NATIVE == ONBOARD:
+        env["LD_LIBRARY_PATH"] = str(ONBOARD.parent/"lib")
+    return env
+
+
+def verify_onboard():
+    if (NATIVE != ONBOARD and (os.uname().machine == "aarch64" or HERE.is_relative_to("/ws"))) or not NATIVE.is_file():
+        raise RuntimeError("缺少机载 PCT 优化器，请先运行 tools/pct_preprocess/build_gos.sh")
+    result = subprocess.check_output([str(NATIVE),"--version"],env=_solver_env(),timeout=8)
+    if result.strip()!=b"PCT 35cd73f / GPMP / OSQP v1":
+        raise RuntimeError("机载 PCT 优化器版本不匹配")
 
 
 def _ensure_native():
@@ -48,9 +69,8 @@ def _native(grid, resolution, *, path=None, endpoints=None):
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder)/"trajectory"
         # ROS environments may include a different ABI of libgtsam.so.4.
-        env = os.environ.copy()
-        env.pop("LD_LIBRARY_PATH", None)
-        run = subprocess.run([str(NATIVE), str(out)], input=buf, timeout=8, env=env,
+        env = _solver_env()
+        run = subprocess.run([str(NATIVE), str(out)], input=buf, timeout=30, env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if run.returncode in (126,127):
             raise RuntimeError(run.stderr[:240])
@@ -68,9 +88,13 @@ def _stations(p, spacing):
     return np.column_stack([np.interp(u, s, v) for v in p.T])
 
 
+def _turns(p):
+    d = np.diff(p[:, :2], axis=0)
+    return np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0]))))
+
+
 def _variation(p):
-    d = np.diff(_stations(p, .32)[:, :2], axis=0)
-    return np.abs(np.diff(np.unwrap(np.arctan2(d[:, 1], d[:, 0])))).sum()
+    return _turns(_stations(p, .32)).sum()
 
 
 def _length(p):
@@ -105,6 +129,7 @@ class DesktopPlanner:
         self.cache, self.src, self.digest = cache, Path(src), digest
         self.meta = self.layers = None
         self.field = None
+        self.wide = False
 
     def floor(self):
         return (self.cache.pct().cells if self.field is None else self.field)[:,5]
@@ -274,6 +299,12 @@ class DesktopPlanner:
         stats = {}
         if check(self.cache,q,stats) or stats["near_guard"]:
             return False
+        if self.wide and stats["corridor_m"] < GUARD_HALF_WIDTH+RES:
+            # Don't trade a bottleneck for a straighter line. Above the
+            # target margin allow shortcuts past alcoves and side rooms.
+            old = {}
+            if check(self.cache,p,old) or stats["corridor_m"] < old["corridor_m"]:
+                return False
         # A lower fitted Z must never erase a return inside the body envelope.
         if check(self.cache,surface,stats) or stats["near_guard"]:
             return False
@@ -323,7 +354,127 @@ class DesktopPlanner:
                     return trial
         return None
 
-    def optimize(self, route, taps, check, *, field=None):
+    def _straighten(self, path, check, budget):
+        """Pull the sharpest bends toward visible chords at decreasing scales.
+
+        Work between fixed pins only. Keep the Z samples and station order,
+        even if the spans cross several ground patches. A failed chord is
+        local: other windows can still be improved independently.
+        """
+        q = path.copy()
+        radius = .5
+        while 2*radius < _length(q):
+            radius *= 2
+        while radius >= .5 and budget[0]:
+            s = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(q[:,:2],axis=0),axis=1))]
+            turns = _turns(q)
+            moved = np.zeros(len(q),bool)
+            for i in 1+np.argsort(-turns,kind="stable"):
+                if turns[i-1]<.04 or not budget[0]:
+                    break
+                if moved[i]:
+                    continue
+                a = min(i-1, np.searchsorted(s,s[i]-radius))
+                b = max(i+2, np.searchsorted(s,s[i]+radius,side="right"))
+                part = q[a:b]
+                u = ((s[a:b]-s[a])/(s[b-1]-s[a]))[:,None]
+                chord = part[0,:2]+u*(part[-1,:2]-part[0,:2])
+                delta = chord-part[:,:2]
+                # Avoid trying to pull a U-turn through its inside wall.
+                if np.max(np.linalg.norm(delta,axis=1))>2.:
+                    continue
+                # Include both joins when scoring a replacement.
+                joined = q[max(0,a-1):b+1].copy()
+                before = _turns(joined).sum()
+                for fraction in (1., .65, .30, .13):
+                    if not budget[0]:
+                        break
+                    trial = part.copy()
+                    trial[1:-1,:2] += fraction*delta[1:-1]
+                    joined[int(a>0):int(a>0)+len(part)] = trial
+                    if (_turns(joined).sum() >= before-.005 or
+                            np.min(np.linalg.norm(np.diff(trial[:,:2],axis=0),axis=1)) < .05):
+                        continue
+                    budget[0] -= 1
+                    if self._acceptable(trial,path[a:b],check):
+                        q[a:b] = trial
+                        moved[a+1:b-1] = True
+                        break
+            radius *= .5
+        return q
+
+    def _relax(self, path, check):
+        """Reduce heading changes within the available lateral clearance.
+
+        Restrict each vertex by the nearer of its two incident segments.
+        Distances are for proposing XY changes only. Retest the actual
+        polyline, including measured support, before accepting any change.
+        """
+        if len(path)<4:
+            return path
+        step = np.linalg.norm(np.diff(path[:,:2],axis=0),axis=1)
+        if np.min(step)<.05:
+            return path
+        freedom = np.full(len(path),2*RES)
+        freedom[[0,-1]] = 0.
+        target = GUARD_HALF_WIDTH+RES
+        for i,(a,b) in enumerate(zip(path,path[1:])):
+            delta = b-a
+            local = self.cache.nearby(*(a[:2]+.5*delta[:2]),.5*step[i]+target+2*RES)-a
+            u = np.clip((local[:,:2] @ delta[:2])/step[i]**2,0.,1.)
+            h = local[:,2]-u*delta[2]
+            hits = (h>=.29)&(h<=self.cache.envelope.minimum)
+            if hits.any():
+                offsets = local[hits,:2]-u[hits,None]*delta[:2]
+                margin = max(0.,np.linalg.norm(offsets,axis=1).min()-target)
+                freedom[i:i+2] = np.minimum(freedom[i:i+2],margin)
+        # Arc-length weights leave an unevenly sampled straight line fixed.
+        p = path[:,:2]
+        q = p.copy()
+        f = (step[:-1]/(step[:-1]+step[1:]))[:,None]
+        for _ in range(64):
+            # Descent on squared deviations from the two neighbouring
+            # secants. Spread a turn before/after a constrained vertex,
+            # even when the vertex itself is at the clearance limit.
+            err = q[1:-1]-q[:-2]-f*(q[2:]-q[:-2])
+            q[1:-1] -= .25*err
+            q[:-2] += .25*(1.-f)*err
+            q[2:] += .25*f*err
+            scale = np.minimum(1.,freedom/np.maximum(1.e-9,np.linalg.norm(q-p,axis=1)))
+            q = p+scale[:,None]*(q-p)
+        for strength in (1.,.5,.25):
+            trial = path.copy()
+            trial[:,:2] += strength*(q-p)
+            if (_length(trial)<=_length(path)+1.e-5 and _variation(trial)+.005<_variation(path)
+                    and np.max(_turns(trial))<=np.max(_turns(path))+1.e-6
+                    and self._acceptable(trial,path,check)):
+                return trial
+        return path
+
+    def _relax_spans(self, path, check, budget):
+        # A single unverified step elsewhere must not veto smoothing in
+        # a different bend. Revalidate only changed pieces, with fixed
+        # end points. Include the two joins in the turn objective.
+        q = path.copy()
+        def visit(a,b):
+            if b-a<4 or not budget[0] or _variation(q[a:b])<.01:
+                return
+            budget[0] -= 1
+            trial = self._relax(q[a:b],check)
+            lo,hi = max(0,a-1),min(len(q),b+1)
+            joined = q[lo:hi].copy()
+            joined[a-lo:b-lo] = trial
+            t0,t1 = _turns(q[lo:hi]),_turns(joined)
+            if t1.sum()<t0.sum()-.005 and t1.max()<=t0.max()+1.e-6:
+                q[a:b] = trial
+            elif b-a>=7:
+                mid = (a+b)//2
+                visit(a,mid+1)
+                visit(mid,b)
+        visit(0,len(q))
+        return q
+
+    def optimize(self, route, taps, check, *, field=None, wide=False):
         with LOCK:
             _ensure_native()
             # The static map is shared. Never publish a request's plane to
@@ -331,9 +482,12 @@ class DesktopPlanner:
             try:
                 self._load()
             except (OSError,ValueError,subprocess.SubprocessError) as e:
+                if getattr(self.cache, "onboard", False):
+                    raise
                 logging.warning("PCT offline preprocessing failed: %s",e)
             planner = copy.copy(self)
             planner.field = field
+            planner.wide = wide
             return planner._optimize(np.asarray(route,dtype=float),taps,check)
 
     def _optimize(self, p, taps, check):
@@ -518,7 +672,35 @@ class DesktopPlanner:
                     best, q = trial, proposal
                     info["straightened"]+=1
                     info["fitted"]+=1
+        # _level_candidate requires a short leg on a single exact plane.
+        # A long aisle can cross several patches and end in a real turn.
+        # Reuse only the non-frozen spans, never bridge a guard hit or gait.
+        if self.field is not None:
+            remaining = [768]
+            relaxation = [64]
+            for index,span,_ in choices:
+                if not remaining[0]:
+                    break
+                part = np.vstack((span[:1],result[index]))
+                if len(part)<3 or _variation(part)<.04:
+                    continue
+                trial = self._straighten(part,check,remaining)
+                if self.wide:
+                    trial = self._relax_spans(trial,check,relaxation)
+                if _length(trial)>_length(part)+1e-5 or _variation(trial)+.01>=_variation(part):
+                    continue
+                proposal = np.vstack([*result[:index],trial[1:],*result[index+1:]])
+                if _variation(proposal)>=_variation(q):
+                    continue
+                try:
+                    if [r["kind"] for r in gait_zones(proposal,self.cache.height,t)]!=original_gaits:
+                        continue
+                except ValueError:
+                    continue
+                result[index] = trial[1:]
+                q = proposal
+                info["corridor_spans"] = info.get("corridor_spans",0)+1
         if len(q)>4096 or _variation(q)>_variation(p)+.025:
             return p.tolist(), dict(info, fitted=0, straightened=0, level_curves=0,
-                                    upstream_legs=0, rejected=True)
+                                    corridor_spans=0, upstream_legs=0, rejected=True)
         return q.tolist(),info

@@ -74,7 +74,7 @@ def _cached_build(points, minimum):
     """Content-addressed, bounded, non-executable cache of static PCT layers."""
     with _CACHE_LOCK:
         xyz = np.ascontiguousarray(points, dtype="<f4")
-        signature = hashlib.sha256(b"pct-13xf32-v1")
+        signature = hashlib.sha256(b"pct-15xf32-v1")
         signature.update(_worker().read_bytes())
         signature.update(f"{RES}/{minimum}/{PLAN_HALF_WIDTH}".encode())
         signature.update(xyz)
@@ -83,7 +83,7 @@ def _cached_build(points, minimum):
         dest = directory/(key+".pct")
         try:
             size = dest.stat().st_size - 64
-            if 0 < size <= 104_000_000 and size % 52 == 0:
+            if 0 < size <= 120_000_000 and size % 60 == 0:
                 with dest.open("rb") as f:
                     header = f.read(64)
                     raw = f.read(size)
@@ -92,7 +92,7 @@ def _cached_build(points, minimum):
                     return raw, True
         except OSError:
             pass
-        raw = _run("build-v6", len(xyz), minimum, PLAN_HALF_WIDTH, data=xyz.tobytes())
+        raw = _run("build-v7", len(xyz), minimum, PLAN_HALF_WIDTH, data=xyz.tobytes())
         if raw:
             try:
                 directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -110,6 +110,8 @@ def _cached_build(points, minimum):
 def _worker():
     here = Path(__file__).resolve().parent
     candidates = [here / "m20_pct"]
+    if str(here).startswith("/ws/SCAN-Planner-Ros2/"):
+        candidates.append(here.parents[3] / "build/scan_planner/m20_pct")
     if Path(sys.argv[0]).name in ("map_route_editor.py", "twist_to_nav_cmd_bridge.py"):
         candidates.insert(0, Path(sys.argv[0]).absolute().parent / "m20_pct")
     for exe in candidates:
@@ -189,7 +191,7 @@ class Tomogram:
         if not len(points):
             raise ValueError("请先加载点云地图")
         self.raw, self.cache_hit = _cached_build(points, envelope.minimum)
-        self.cells = np.frombuffer(self.raw, dtype="f").reshape(-1, 13)
+        self.cells = np.frombuffer(self.raw, dtype="f").reshape(-1, 15)
         self.patch = self.cells[:,8]
         self.floor_z = self.cells[:,9]
         if not len(self.cells):
@@ -293,13 +295,39 @@ class Tomogram:
     def plan(self, points):
         return self.profiles(points)[1]
 
-    def single_field(self):
+    def single_field(self, *, balance=False, preference="balanced"):
         """Static planning field. Keep observed Z and component ids unchanged."""
         field = self.cells.copy()
         level = self.patch>0
         field[:,3] = self.cells[:,11]
         field[level,5] = self.floor_z[level]
         field[:,7] = level
+        if balance:
+            # The worker adds .085 * cost to EVERY one-cell move. A
+            # run of cost 10 would otherwise justify an 85% detour.
+            # In open space cap that incentive at ~11% for cost 10.
+            # Invert worker.cpp's inflation ramp (40 at PLAN_HALF_WIDTH,
+            # 0 at .65 m). Restore full weight over the last cell before
+            # the guard. Other high costs get the same protection.
+            cost = field[:,3]
+            metres_per_unit = (.65-PLAN_HALF_WIDTH)/40.
+            margin = .65 - cost*metres_per_unit - GUARD_HALF_WIDTH
+            cost *= np.clip(1.-margin/RES, 1./8., 1.)
+        if preference == "wide":
+            # Only distance sets the corridor preference. One grid cell
+            # beyond the guard gets 1/4 cost, two cells get no extra cost.
+            d = self.cells[:,13]
+            wall = 40*(.65-GUARD_HALF_WIDTH)/(.65-PLAN_HALF_WIDTH)
+            soft = np.clip(1+(GUARD_HALF_WIDTH-d)/(2*RES),0.,1.)
+            field[:,3] = np.maximum(field[:,3],wall*soft**2)
+        elif preference == "compact":
+            # Offline ablation: end soft inflation at the guard. Keep the
+            # same occupied volume, measured support and terrain penalties.
+            width = max(1.e-6,GUARD_HALF_WIDTH-PLAN_HALF_WIDTH)
+            soft = 40*np.clip((GUARD_HALF_WIDTH-self.cells[:,13])/width,0.,1.)
+            field[:,3] = np.maximum(np.minimum(self.cells[:,14],field[:,3]),soft)
+        elif preference != "balanced":
+            raise ValueError("不支持的净距策略")
         return field
 
     def profiles(self, points, *, field=None, diagnostics=None):
@@ -318,7 +346,7 @@ class Tomogram:
 
     def _search(self, points, ids, field=None, *, directed=False, diagnostics=None):
         graph = self.raw if field is None else field.tobytes()
-        operation = "directed-v1" if directed else ("search-v5" if field is None else "refine-v3")
+        operation = "directed-v2" if directed else ("search-v6" if field is None else "refine-v4")
         turn = [2*PLAN_HALF_WIDTH] if directed else []
         lines = iter(_run(operation, len(self.cells), len(ids), *turn,
                           data=graph + np.asarray(ids, dtype=np.uint32).tobytes()).splitlines())

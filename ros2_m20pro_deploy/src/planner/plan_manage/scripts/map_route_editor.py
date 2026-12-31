@@ -129,6 +129,7 @@ class PlanningCache:
         self.map_id = hashlib.sha256(np.ascontiguousarray(points, dtype="<f4")).hexdigest()
         self._pct = None
         self.desktop = None
+        self.onboard = False
         self._coverage = None
         self._coverage_lock = threading.Lock()
         self._lock = threading.Lock()
@@ -589,17 +590,21 @@ def _repeat_flat_search(cache, points, path, report, body_height, frame_id):
                                      status="accepted" if accepted else reason)
 
 
-def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False):
+def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False,
+             preference="wide"):
     start = time.monotonic()
     pct = cache.pct()
     # Offline comparison: one M20 search in both cases. Do not infer
     # planes from the route or feed a smoothed path back into its costs.
     desktop = cache.desktop is not None
+    if cache.onboard and (not desktop or baseline or preference != "wide"):
+        raise ValueError("机载规划只使用净距优先和轨迹平滑。对照策略仅限离线。")
     field = None
     if desktop:
         if not baseline:
-            field = pct.single_field()
+            field = pct.single_field(balance=True, preference=preference)
         fit = dict(passes=1,planes=[],status="baseline" if baseline else "static",
+                   preference="baseline" if baseline else preference,
                    grid_turns=0,grid_xy_m=0.,bump_cells=0,relieved_cells=0)
         measured,path = pct.profiles(points,field=field,diagnostics=fit)
         fit["grid_xy_m"] = round(fit["grid_xy_m"],3)
@@ -633,7 +638,8 @@ def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False
     if cache.desktop is not None and reference_ok:
         info = {"fitted":0, "upstream_legs":0, "unavailable":True}
         try:
-            candidate, info = cache.desktop.optimize(path, points, execution_route_error, field=field)
+            candidate, info = cache.desktop.optimize(path, points, execution_route_error, field=field,
+                                                      wide=field is not None and preference=="wide")
             if candidate != path:
                 improved = validate_waypoints_list(candidate, frame_id=frame_id,
                                                    pcd_points=cache.points, cache=cache)
@@ -644,8 +650,11 @@ def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False
                         (report["stats"]["near_guard"] or not improved["stats"]["near_guard"])):
                     path, report = candidate, improved
                 else:
-                    info.update(fitted=0,straightened=0,level_curves=0,upstream_legs=0,rejected=True)
+                    info.update(fitted=0,straightened=0,level_curves=0,corridor_spans=0,
+                                upstream_legs=0,rejected=True)
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            if cache.onboard:
+                raise ValueError("机载 PCT 优化器异常，未生成可执行路线。请检查机载构建和日志。") from exc
             logging.warning("Offline PCT candidate skipped: %s", exc)
         report["stats"]["optimizer"] = info
     if field is not None:
@@ -694,6 +703,9 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
         return "没有先验点云，无法核对路线"
     roof = math.inf
     near_guard = False
+    # Report the swept centre-line clearance, capped at one cell outside
+    # the guard. This supplies a smoothing objective, never a safety waiver.
+    corridor = GUARD_HALF_WIDTH+RES
     closest = None
     required = cache.envelope.minimum
     guarded = None
@@ -705,7 +717,8 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
         d2 = dx*dx + dy*dy
         if abs(dz) > 0.12 and abs(dz) > 0.85 * math.sqrt(d2):
             return f"段 {idx} 存在陡升降，请检查踏面与点云高程"
-        local = cache.nearby(a[0] + dx/2, a[1] + dy/2, length/2 + 0.35)
+        radius = GUARD_HALF_WIDTH+RES if stats is not None else .35
+        local = cache.nearby(a[0] + dx/2, a[1] + dy/2, length/2 + radius)
         x, y, z = (local - np.asarray(a)).T
         t = np.clip((x*dx + y*dy) / max(1e-9, d2), 0, 1)
         height = z - t*dz
@@ -724,6 +737,9 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
         # Keep the original vertical protection on grades. Reject close
         # overhead hits even when between two successive path vertices.
         limit = PREFERRED_HEIGHT if abs(dz) > .10*math.sqrt(d2) else required
+        if stats is not None:
+            corridor = min(corridor, math.sqrt(float(np.min(
+                dist2[bottom & (top <= limit+1e-6)], initial=corridor**2))))
         in_guard = (dist2 <= GUARD_HALF_WIDTH**2) & bottom & (top <= limit+1e-6)
         if in_guard.any():
             near_guard = True
@@ -758,7 +774,7 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
             stats["min_clearance_m"] = min(stats.get("min_clearance_m") or math.inf,
                                            closest["distance_m"])
         stats.update(roof_min_m=round(roof,3) if math.isfinite(roof) else None,
-                     near_guard=near_guard,closest_guard=closest,
+                     near_guard=near_guard,closest_guard=closest,corridor_m=round(corridor,4),
                      plan_half_width_m=PLAN_HALF_WIDTH, guard_half_width_m=GUARD_HALF_WIDTH,
                      required_height_m=required, envelope_source=cache.envelope.source)
     return ""
@@ -1616,17 +1632,19 @@ class Ros2EditorBridge:
         self._estop_pub.publish(msg)
         return int(self._estop_pub.get_subscription_count())
 
-    def confirm_profile(self, waypoints, zones, body_height):
+    def confirm_profile(self, waypoints, zones, body_height, control_session=""):
         # Preflight has no effect on the active path. Only /initial_path commits a profile.
         expected = profile_id(waypoints, zones, body_height)
         msg = self._String()
-        msg.data = json.dumps({"frame_id": self.frame_id, "points": waypoints})
+        msg.data = json.dumps({"frame_id": self.frame_id, "points": waypoints,
+                               "control_session": control_session})
         self._profile_pub.publish(msg)
         deadline = time.monotonic()+1.8
         while time.monotonic() < deadline:
             live = self.get_live_state()
             status = live.get("bridge_status") or {}
-            if live.get("bridge_alive") and status.get("pct_profile_id") == expected:
+            if (live.get("bridge_alive") and status.get("pct_profile_id") == expected
+                    and (not control_session or status.get("control_session")==control_session)):
                 return True
             time.sleep(.04)
         return False
@@ -1808,7 +1826,7 @@ class EditorAppState:
 
     def load_pcd(self, path):
         abs_path = os.path.abspath(path)
-        desktop = self.ros_bridge is None and os.environ.get("M20_DESKTOP_PLANNER") == "1"
+        online = self.ros_bridge is not None
         before = os.stat(abs_path)
         pts = load_pcd_points(abs_path)
         floors, story_heights, landings = detect_floors_and_heights(pts)
@@ -1817,11 +1835,14 @@ class EditorAppState:
         layers = _build_layers_from_floors(pts, floors, story_heights)
         envelope = DESKTOP if self.ros_bridge is None else machine_envelope()
         cache = PlanningCache(pts, read_track(abs_path), self.body_height, envelope)
-        if desktop:
+        if online or os.environ.get("M20_DESKTOP_PLANNER") == "1":
             root = str(Path(SCRIPT_DIR).parents[3])
             if root not in sys.path:
                 sys.path.insert(0, root)
-            from tools.pct_preprocess.pct_global import DesktopPlanner
+            from tools.pct_preprocess.pct_global import DesktopPlanner, verify_onboard
+            if online:
+                verify_onboard()
+                cache.onboard = True
             sha = hashlib.sha256()
             with open(abs_path, "rb") as source:
                 for block in iter(lambda: source.read(1024*1024), b""):
@@ -2124,7 +2145,7 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                 buf = np.column_stack(fields).astype("<f4").tobytes()
                 self.send_response(200)
                 self.send_header("X-PCT-Fields", str(len(fields)+2))
-                self.send_header("X-PCT-Desktop", "1" if cache.desktop else "0")
+                self.send_header("X-PCT-Desktop", "1" if cache.desktop and not cache.onboard else "0")
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(len(buf)))
                 self.send_header("Cache-Control", "no-store")
@@ -2391,6 +2412,7 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         "profile": "mapping-nav",
                         "online": app_state.ros_bridge is not None,
                         "recorder_enabled": recorder is not None,
+                        "pct_strategy": "wide" if app_state.planning_cache.onboard else "offline",
                         "pcd_path": app_state.pcd_path,
                         "pcd_name": os.path.basename(app_state.pcd_path) if app_state.pcd_path else "",
                         "num_points": int(len(app_state.points)),
@@ -2444,7 +2466,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     body = self._read_json_body()
                     if not isinstance(body, dict):
                         raise ValueError("录制请求格式无效。")
-                    result = recorder.request(parsed.path[len("/api/record/"):], body)
+                    result = recorder.request(parsed.path[len("/api/record/"):], body,
+                                              current=app_state.planning_cache)
                 except (ValueError, RuntimeError) as exc:
                     result = {"ok": False, "error": str(exc)}
                 except Exception:
@@ -2499,7 +2522,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         result = dict(ok=True, map_id=cache.map_id, surfaces=surfaces)
                     else:
                         result = plan_pct(cache, body["points"], bh, frame,
-                                          baseline=body.get("baseline") is True)
+                                          baseline=body.get("baseline") is True,
+                                          preference=body.get("preference","wide"))
                     if cache is not app_state.planning_cache:
                         raise ValueError("地图已切换，请重新选点")
                     self._send_json(result)
@@ -2624,11 +2648,21 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                                         HTTPStatus.BAD_REQUEST)
                         return
                     zones = gait_zones(wps, bh, cache.pct())
-                    if not app_state.ros_bridge.confirm_profile(wps, zones, bh):
+                    before = app_state.ros_bridge.get_live_state().get("bridge_status") or {}
+                    session = body.get("control_session", "")
+                    if before.get("dryrun") is not True and (
+                            before.get("usage_mode") != 1 or not session or
+                            session != before.get("control_session")):
+                        raise ValueError("未确认当前导航模式，或遥控器已接管。请核对模式与定位，重新下发。")
+                    if not app_state.ros_bridge.confirm_profile(wps, zones, bh, session):
                         raise ValueError("底盘未确认当前路径的 PCT 步态区间，请检查桥接版本和通信")
                     # Re-read live telemetry after CPU work and profile acknowledgement.
                     live_now = app_state.ros_bridge.get_live_state()
                     bs_now = live_now.get("bridge_status") or {}
+                    if (bs_now.get("dryrun") is not before.get("dryrun") or
+                            (bs_now.get("dryrun") is not True and
+                             (bs_now.get("usage_mode") != 1 or bs_now.get("control_session") != session))):
+                        raise ValueError("控制权已变化，本次下发已取消。")
                     if not live_now.get("planner_subscribers"):
                         self._send_json({"ok": False, "error": "scan_planner_node 未订阅 /initial_path"},
                                         HTTPStatus.BAD_REQUEST)

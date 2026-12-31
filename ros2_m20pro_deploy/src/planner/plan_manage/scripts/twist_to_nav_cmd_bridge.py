@@ -444,7 +444,8 @@ class TwistToNavCmdBridge(Node):
         self.stop_epsilon_x = float(self.declare_parameter("stop_epsilon_x", self.stop_epsilon_xy).value)
         self.stop_epsilon_y = float(self.declare_parameter("stop_epsilon_y", 0.24).value)
         self.stop_epsilon_yaw = float(self.declare_parameter("stop_epsilon_yaw", 0.22).value)
-        self.require_rl_state = bool(self.declare_parameter("require_rl_state", True).value)
+        if not self.declare_parameter("require_rl_state", True).value and not self.dryrun:
+            raise ValueError("Live navigation requires RL(17) feedback")
         self.require_live_odom = bool(self.declare_parameter("require_live_odom", not self.dryrun).value)
         self.odom_timeout_sec = float(self.declare_parameter("odom_timeout_sec", 0.60).value)
         self.odom_max_jump_m = float(self.declare_parameter("odom_max_jump_m", 0.45).value)
@@ -520,6 +521,11 @@ class TwistToNavCmdBridge(Node):
         self.climb_pub = self.create_publisher(Bool, "/m20/climb_ready", 1)
         self.flat_pub = self.create_publisher(Int64, "/m20/flat_cruise", 1)
         self.guard_pub = self.create_publisher(Bool, "/m20/execution_hold", 1)
+        self.cancel_pub = self.create_publisher(Int64, "/m20/cancel_through", 10)
+        self.control_session = ""
+        self.route_session = ""
+        self.profile_session = ""
+        self.control_interrupted = False
         self.pending_cloud = None
         self.cloud_sub = self.create_subscription(
             PointCloud2, self.declare_parameter("cloud_topic", "/m20/lidar/points_filtered").value,
@@ -614,6 +620,8 @@ class TwistToNavCmdBridge(Node):
         )
 
     def _cmd_callback(self, msg):
+        if self.mode_monitor and (not self.route_session or self.estop_wait_new_path):
+            return
         vx, vy, vyaw = float(msg.linear.x), float(msg.linear.y), float(msg.angular.z)
         if not (math.isfinite(vx) and math.isfinite(vy) and math.isfinite(vyaw)):
             self.get_logger().warning("Received non-finite /cmd_vel; forcing zero output", throttle_duration_sec=1.0)
@@ -682,6 +690,30 @@ class TwistToNavCmdBridge(Node):
         except (ValueError, IndexError, KeyError, TypeError) as exc:
             self.get_logger().warning(f"Invalid stair prior, no ascent profile: {exc}")
 
+    def _cancel_control(self, stamp):
+        """Withdraw all authority from the interrupted route, including queued splines."""
+        self.estop_wait_new_path = self.awaiting_spline = True
+        self.has_cmd = False
+        self.current_out = self.latest_cmd = (0., 0., 0.)
+        self.route_session = self.profile_session = self.pct_profile_id = ""
+        self.control_interrupted = True
+        self.stair_path, self.stairwell_zones = [], []
+        self.in_stairwell = False
+        self.active_stairwell_zone_id = self.active_stairwell_zone_name = ""
+        self.guard.flights, self.guard.confirmed = [], None
+        self.gait_sm.reset_for_new_rl_session()
+        self.guard_pub.publish(Bool(data=True))
+        self.cancel_pub.publish(Int64(data=stamp))
+        self.get_logger().warning("Navigation authority lost. Route cancelled. New operator confirmation required.")
+
+    def _control_gate(self, now):
+        reason, _, session = self.mode_monitor.snapshot(now)
+        previous = getattr(self, "control_session", "")
+        if previous and previous != session:
+            self._cancel_control(self.path_stamp_ns)
+        self.control_session = session
+        return reason
+
     def _initial_path_callback(self, msg):
         if self.editor_estop_active or self.hard_estop_active or self.soft_estop_active:
             return
@@ -691,6 +723,12 @@ class TwistToNavCmdBridge(Node):
             if stamp <= self.path_stamp_ns or not -0.1 <= age <= 1.0:
                 return
             self.path_stamp_ns = stamp
+            monitor = getattr(self, "mode_monitor", None)
+            if monitor and (self._control_gate(time.monotonic()) or
+                            self.motion_state != STATE_RL_CONTROL or not self.has_motion_info
+                            or time.monotonic()-self.motion_info_mono > .40):
+                self._cancel_control(stamp)
+                return
             path = [(p.pose.position.x, p.pose.position.y, p.pose.position.z) for p in msg.poses]
             try:
                 if msg.header.frame_id != self.map_frame or len(path) > 4096:
@@ -704,6 +742,19 @@ class TwistToNavCmdBridge(Node):
                 self.has_cmd = False
                 self.get_logger().error(f"Rejected gait profile: {exc}")
                 return
+            if monitor:
+                # A delayed Path alone must never resume an interrupted patrol.
+                # Re-arm only from a fresh preflight for this exact profile.
+                if (self._control_gate(time.monotonic()) or
+                        (self.control_interrupted and (
+                            self.profile_session != self.control_session or
+                            self.pct_profile_id != profile_id(path, zones, self.stair_body_height) or
+                            time.monotonic() - self.profile_time > 3.))):
+                    self._cancel_control(stamp)
+                    return
+                self.route_session = self.control_session
+                self.profile_session = ""
+                self.control_interrupted = False
             self.stair_path, self.stairwell_zones = path, zones
             self.active_stairwell_zone_id = ""
             self._refresh_flights()
@@ -813,6 +864,12 @@ class TwistToNavCmdBridge(Node):
         self.pct_profile_id = ""
         try:
             data = json.loads(msg.data)
+            if getattr(self, "mode_monitor", None):
+                if (self._control_gate(time.monotonic()) or
+                        data.get("control_session") != self.control_session):
+                    return
+                self.profile_session = self.control_session
+                self.profile_time = time.monotonic()
             if data["frame_id"] != self.map_frame:
                 return
             path = data["points"]
@@ -912,7 +969,8 @@ class TwistToNavCmdBridge(Node):
         msg.header.timestamp.sec = int(now_msg.sec)
         msg.header.timestamp.nsec = int(now_msg.nanosec)
         msg.data.gait = int(gait_code)
-        self.gait_cmd_pub.publish(msg)
+        if not self.mode_monitor.publish(self.route_session, lambda: self.gait_cmd_pub.publish(msg)):
+            return
         self.get_logger().info(
             f"Published /GAIT request: {GAIT_NAMES.get(gait_code, hex(gait_code))} "
             f"(current={GAIT_NAMES.get(self.active_gait, str(self.active_gait))})"
@@ -934,7 +992,7 @@ class TwistToNavCmdBridge(Node):
         # RL(17) alone does not imply navigation mode. A manual takeover
         # cancels the current route, even if the remote switches back later.
         if self.mode_monitor:
-            reason = self.mode_monitor.reason(now_mono)
+            reason = self._control_gate(now_mono)
             if reason:
                 self.guard_reason = reason
                 self.estop_wait_new_path = True
@@ -943,6 +1001,10 @@ class TwistToNavCmdBridge(Node):
                 self.last_tick_mono = now_mono
                 return self.current_out
         self.guard_reason = self._sensor_fault(now_mono)
+        if self.mode_monitor and not self.route_session:
+            self.current_out = self.latest_cmd = (0., 0., 0.)
+            self.last_tick_mono = now_mono
+            return self.current_out
         if self.guard_reason:
             if self._was_nonzero_cmd or (self.has_cmd and any(self.latest_cmd)):
                 if not self.estop_wait_new_path:
@@ -974,7 +1036,7 @@ class TwistToNavCmdBridge(Node):
             )
             return self.current_out
 
-        if not self.dryrun and self.require_rl_state and self.motion_state != STATE_RL_CONTROL:
+        if not self.dryrun and self.motion_state != STATE_RL_CONTROL:
             self.current_out = (0.0, 0.0, 0.0)
             self.get_logger().warning(
                 f"Robot motion_state={self.motion_state} != RL(17); holding zero velocity",
@@ -1144,8 +1206,14 @@ class TwistToNavCmdBridge(Node):
             return
         self.last_status_mono = now_mono
         dz_x, dz_y, dz_yaw = select_gait_deadzones(self.active_gait, self.default_gait)
+        mode, session = None, ""
+        if self.mode_monitor:
+            _, mode, session = self.mode_monitor.snapshot(now_mono)
         payload = {
             "dryrun": self.dryrun,
+            "usage_mode": mode,
+            "control_session": session,
+            "control_interrupted": self.control_interrupted,
             "guard_reason": self.guard_reason,
             "cloud_synced": self.guard.cloud_synced,
             "stair_flights": len(self.guard.flights),
@@ -1240,8 +1308,6 @@ class TwistToNavCmdBridge(Node):
             self.dryrun_pub.publish(twist)
             return
 
-        if self.guard_reason in ("manual_override", "aos_not_idle"):
-            return
         if self.nav_cmd_pub is not None:
             self.frame_seq += 1
             now_msg = self.get_clock().now().to_msg()
@@ -1252,7 +1318,8 @@ class TwistToNavCmdBridge(Node):
             msg.data.x_vel = float(vx)
             msg.data.y_vel = float(vy)
             msg.data.yaw_vel = float(vyaw)
-            self.nav_cmd_pub.publish(msg)
+            self.mode_monitor.publish(self.route_session, lambda: self.nav_cmd_pub.publish(msg),
+                                      lambda: self.nav_cmd_pub.publish(NavCmd()))
 
 
 def main(args=None):
@@ -1268,7 +1335,8 @@ def main(args=None):
             # A closed ROS context cannot publish a final command.
             if rclpy.ok() and not node.dryrun and node.nav_cmd_pub is not None:
                 zero = NavCmd()
-                node.nav_cmd_pub.publish(zero)
+                node.mode_monitor.publish(node.route_session, lambda: node.nav_cmd_pub.publish(zero),
+                                          lambda: node.nav_cmd_pub.publish(zero))
             if node.mode_monitor:
                 node.mode_monitor.stop()
             node.destroy_node()

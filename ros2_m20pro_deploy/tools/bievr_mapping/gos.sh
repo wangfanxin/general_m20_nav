@@ -20,7 +20,7 @@ case "${1:-}" in
     name="web_${2}_map"
     [[ -f "$root/web/$2/live.complete" && -f "$session/stats.txt" && ! -e "$root/results/$name" ]] || exit 2
     "${run[@]}" --mount "type=bind,src=$session,dst=/session,readonly" "$image" \
-      taskset -c 6 ./mapper_graph /session "results/$name"
+      taskset -c 6 ./mapper_graph /session "results/$name" --refine
     cat "$root/results/$name/summary.txt"
     ;;
   replay)
@@ -46,7 +46,7 @@ case "${1:-}" in
       source /opt/ros/humble/setup.bash
       export LD_LIBRARY_PATH=/eval/dep/usr/lib/aarch64-linux-gnu:/eval/dep/usr/lib/aarch64-linux-gnu/atlas:${LD_LIBRARY_PATH:-}
       taskset -c 4-7 ./mapper_front "$1" "results/$2" "$3" 4
-      taskset -c 6 ./mapper_graph "results/$2" "results/${2}_map"
+      taskset -c 6 ./mapper_graph "results/$2" "results/${2}_map" --refine
     ' -- "/bag/$(basename "${files[0]}")" "$name" "$stride"
     cat "$root/results/$name/stats.txt" "$root/results/${name}_map/summary.txt"
     echo "$root/results/${name}_map" ;;

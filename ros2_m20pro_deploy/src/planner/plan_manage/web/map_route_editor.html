@@ -1156,8 +1156,14 @@
 
         <div id="pctSelection" class="fp-group-list"></div>
         <label id="pctBaselineLabel" hidden style="font-size:12px;color:#485e76"
-               title="固定起终点和 12 cm 栅格，比较原始地形代价与带转向代价的单次搜索。两者都关闭路线拟合循环。">
-          <input type="checkbox" id="pctBaseline" onchange="comparePctSearch()"> 对照原始 A* 代价
+               title="只比较离线路线。三种净距偏好都保留机身占用、支撑检查和实时保护。">
+          离线路线
+          <select id="pctPreference" onchange="comparePctSearch()" style="margin-left:6px">
+            <option value="wide">净距优先 · 平滑</option>
+            <option value="balanced">均衡</option>
+            <option value="compact">对照 · 仅加 8 cm 软余量</option>
+            <option value="baseline">对照 · 原始 A* 代价</option>
+          </select>
         </label>
 
         <div class="action-strip">
@@ -1564,8 +1570,9 @@ async function planSelection() {
   msg.className="val-banner";
   msg.textContent=state.desktopPlanner?"正在优化路线并复核净空，首次编译或建图可能需要几分钟…":"正在检查地面连通性与机身净空…";
   try {
+    const preference=state.desktopPlanner?document.getElementById("pctPreference").value:"wide";
     const res = await apiPost("/api/plan_pct", {points, map_id:state.mapId,
-      baseline:!state.online && document.getElementById("pctBaseline").checked});
+      preference, baseline:!state.online && preference==="baseline"});
     if(seq!==state.planSeq) return false;
     if(!res.ok) throw new Error(res.error || "未找到路线");
     state.routeDirty=false;
@@ -1729,8 +1736,9 @@ function renderValidationBanner() {
   const searchFit=s.flat_search,planes=searchFit?.planes||[];
   const fallback={raw_only:"局部拟合未通过复核",recheck:"平面重搜未通过复核",no_level:"没有连续可靠的平地"}[searchFit?.status];
   const single=searchFit?.status==="static"||searchFit?.status==="baseline";
+  const mode={wide:"净距优先",balanced:"均衡",compact:"8 cm 软余量",baseline:"原始代价"}[searchFit?.preference];
   const flatSummary=single?
-    `单次 M20 A* · ${searchFit.status==="static"?"静态地面＋转向代价":"原始代价"} · 栅格转向 ${searchFit.grid_turns} 次`:
+    `单次 M20 A* · ${mode||"静态地面＋转向代价"} · 栅格转向 ${searchFit.grid_turns} 次`:
     !searchFit?"":`A* ${searchFit.passes} 轮 · `+(planes.length?
     `水平参考面 ${planes.length} 段`+
     (planes.length===1?` · 机身 Z ${planes[0].body_z.toFixed(3)} m`:""):
@@ -1738,8 +1746,9 @@ function renderValidationBanner() {
   const search=!opt?.upstream_legs?"M20 搜索":opt.upstream_legs===opt.legs?"上游 PCT 搜索":"上游 PCT 与 M20 分段搜索";
   const optimization=!opt?"":opt.unavailable?"M20 搜索 · 优化器不可用，请检查 pct-setup":
     search+(opt.fitted?(opt.level_curves?" · GPMP + OSQP 候选":" · GPMP + OSQP 分段优化"):
-      opt.level_curves?"":" · 保留搜索路线")+
+      opt.level_curves||opt.corridor_spans?"":" · 保留搜索路线")+
     (opt.level_curves?` · 平地直线或缓弯 ${opt.level_curves} 段`:"")+
+    (opt.corridor_spans?` · 已分段拉直 ${opt.corridor_spans} 段`:"")+
     (opt.preprocess_failed?" · 上游切片不可用":"")+(opt.rejected?" · 优化未通过复核":"");
   const caution = v.passed && s.near_guard;
   const cls = caution ? "caution" : v.passed ? "pass" : "fail";
@@ -1762,10 +1771,11 @@ function renderValidationBanner() {
       <div><b>${title}</b></div>
       <div class="val-sub">${sub}</div>
       ${flatSummary?`<div class="val-sub" title="${single?'栅格转向统计平滑前的方向变化，未启用路线拟合循环。':'按路线复核静态水平面并重搜。机身 Z 为地图参考高程。'}">${flatSummary}</div>`:""}
-      ${searchFit?.status==="static"?`<div class="val-sub">地形代价降低 ${searchFit.relieved_cells} 格 · 经过低凸起 ${searchFit.bump_cells} 格</div>`:""}
+      ${searchFit?.status==="static"?`<div class="val-sub">软代价降低 ${searchFit.relieved_cells} 格 · 经过低凸起 ${searchFit.bump_cells} 格</div>`:""}
       ${Number.isFinite(searchFit?.level_reference_m)?`<div class="val-sub">沿途点云已复核 · 水平参考面 ${searchFit.level_reference_m.toFixed(3)} m</div>`:""}
       ${optimization?`<div class="val-sub">${optimization}</div>`:""}
       ${segments ? `<div class="val-sub" title="按水平路程标出地形范围，实机提前停稳切步态，离开后恢复">${segments}</div>` : ""}
+      ${single&&Number.isFinite(s.corridor_m)?`<div class="val-sub" title="按机身高度范围内的点云估算，超过 45 cm 不再细分。实际执行仍以实时感知为准。">路线中心至侧障碍 ${s.corridor_m>=.45?"≥ ":"约 "}${(100*s.corridor_m).toFixed(1)} cm</div>`:""}
       ${clearance}${errs}${warns}
     </div>`;
 }
@@ -2098,6 +2108,8 @@ function updateRealPreflightUI() {
     setRow("pfExecRow", "pfExecVal", "warn", "⚠ 缺 /lio/odom");
   } else if (!bAlive) {
     setRow("pfExecRow", "pfExecVal", "warn", "⚠ 未见底盘桥接状态");
+  } else if (!bs.dryrun && (bs.usage_mode!==1 || !bs.control_session)) {
+    setRow("pfExecRow","pfExecVal","fail",bs.guard_reason==="manual_override"?"遥控器接管 · 自动巡检已禁用":"未确认导航模式或机载状态");
   } else if (bs.guard_reason) {
     setRow("pfExecRow", "pfExecVal", "fail", "Mode 3 速度保护 · " + bs.guard_reason);
   } else if (bs.dryrun) {
@@ -2105,7 +2117,7 @@ function updateRealPreflightUI() {
   } else if (bs.motion_state !== 17) {
     setRow("pfExecRow", "pfExecVal", "warn", `⚠ 非 RL(17) state=${bs.motion_state}`);
   } else {
-    setRow("pfExecRow", "pfExecVal", "pass", `✓ LIVE · Mode 3 · RL(17)`);
+    setRow("pfExecRow", "pfExecVal", "pass", "✓ 导航模式 · RL(17)");
   }
 
   const eSubs = Number(live.estop_subscribers || 0);
@@ -2177,7 +2189,12 @@ async function onPrimaryExecute() {
       }
       if (state.waypoints.length < 2) return showToast("请先选点并生成完整 Mode 3 路径", true);
       showToast(`正在下发 ${state.waypoints.length} 个航点至 /initial_path ...`);
-      const res = await apiPost("/api/publish_path", { waypoints: state.waypoints });
+      const bridge = state.live?.bridge_status;
+      if (!bridge?.dryrun && (bridge?.usage_mode!==1 || !bridge?.control_session)) {
+        return showToast("请用遥控器切至导航模式，确认定位与底盘状态后重新执行。",true);
+      }
+      const res = await apiPost("/api/publish_path", { waypoints: state.waypoints,
+        control_session:bridge.control_session || "" });
       if (!res || !res.ok) return showToast((res && res.error) || "下发实机失败", true);
       const warnStr = (res.warnings && res.warnings.length) ? ` ⚠ ${res.warnings.join("；")}` : "";
       showToast(`已下发 ${res.published_points} 个航点至 /initial_path (订阅=${res.subscribers})${warnStr}`, !!(res.warnings && res.warnings.length));
@@ -2278,10 +2295,17 @@ function updateTopbarTelemetry() {
       START_MISMATCH: "起点与当前位置不符，请重选路线",
       GOAL_MISSED: "末段未到位，请检查终点",
       ODOM_LOST: "定位中断，已停止本次任务",
-      BLOCKED: "无安全通路，请重新选点"
+      BLOCKED: "无安全通路，请重新选点",
+      CONTROL_LOST: "已取消巡检 · 核对当前起点后重新执行"
     })[src.route_status];
     document.getElementById("tbStatus").textContent = estop
       ? "急停触发 (E-STOP)"
+      : bs?.guard_reason==="manual_override"
+        ? "遥控器接管 · 自动巡检已禁用"
+      : bs?.guard_reason==="aos_status_timeout"
+        ? "模式反馈中断 · 禁止自动执行"
+      : bs?.control_interrupted
+        ? "旧任务已取消 · 核对起点后重新执行"
       : (bs && bs.guard_reason)
         ? (bs.guard_reason === "clock_step_restart" ? "时钟跳变已停车 · 核对时间并重启定位与规划" : "保护停车 · " + bs.guard_reason)
       : (bs && bs.estop_wait_new_path)

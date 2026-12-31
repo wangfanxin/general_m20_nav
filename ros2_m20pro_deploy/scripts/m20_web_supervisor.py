@@ -2,7 +2,7 @@
 """
 山猫 M20 Pro 机载总控网页服务 (GOS 10.21.31.104:8090)
 提供免命令行的双模式一键切换界面：
-  - 模式 1：录制地图（自动停止我方导航、恢复原厂行动模式 + 启动 Super-LIO 建图与存图校验）
+  - 模式 1：与桌面共用机载 BIEVR 录制、回环和地图校验
   - 模式 2：实机预览、规划与执行（自动停 NOS 原厂规划 + 启动定位/Mode 3 实车导航 + 内嵌 :8088 控制台）
 """
 
@@ -55,6 +55,24 @@ def run_gos(args, timeout=120):
     return run_cmd(["./scripts/m20_gos.sh", *args], timeout=timeout)
 
 
+RECORDER = GOS_WS / "m20-bievr/mapper/record.py"
+RECORDING = ("starting", "recording", "closing", "rebuilding", "checking")
+
+
+def bievr(*args):
+    if not RECORDER.is_file():
+        return {"ok": False, "phase": "missing", "error": "请先安装机载 BIEVR 录制组件"}
+    sudo = ["sudo", "-n"] if args[0] != "status" and os.geteuid() else []
+    try:
+        rc, out = run_cmd([*sudo, "python3", str(RECORDER), *args], timeout=20)
+        data = json.loads(out)
+        if isinstance(data, dict) and (not rc or data.get("error")):
+            return data
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return {"ok": False, "phase": "unknown", "error": "无法访问 BIEVR，请检查机载服务权限或使用桌面录制页"}
+
+
 def run_nos(remote_cmd, timeout=20, stdin=""):
     env = {}
     if os.environ.get("M20_NOS_PASSWORD"):
@@ -101,7 +119,7 @@ def check_editor_ready(pcd=None, live=None):
     try:
         with urllib.request.urlopen("http://127.0.0.1:8088/api/state", timeout=1.5) as resp:
             state = json.load(resp)
-            if state.get("profile") != "mapping-nav" or not state.get("online"):
+            if state.get("profile") != "mapping-nav" or not state.get("online") or state.get("pct_strategy") != "wide":
                 return False
             if pcd is None:
                 return True
@@ -158,7 +176,6 @@ class HubState:
     def __init__(self):
         self.lock = threading.Lock()
         self.busy = False
-        self.mapping_initialized = False
         self.busy_msg = ""
         self.last_action = ""
         self.last_output = ""
@@ -204,7 +221,8 @@ class HubState:
     def snapshot(self):
         procs = get_container_procs()
         joined = "\n".join(procs)
-        has_map = "super_lio_node" in joined
+        session = bievr("status")
+        has_map = session.get("phase") in RECORDING or "super_lio_node" in joined
         has_nav = "scan_planner_node" in joined or "relocation_node" in joined or "bievr_localize" in joined
         has_live = has_nav and ("bridge_dryrun:=false" in joined or self.active_mode_hint == "nav_live")
         if has_map:
@@ -214,21 +232,15 @@ class HubState:
         else:
             mode = "idle"
 
-        step0_log = tail_log("step0_mapping.log", 40)
-        if not has_map:
-            self.mapping_initialized = False
-        elif not self.mapping_initialized:
-            # A browser may connect long after the initialization line scrolled away.
-            try:
-                with (GOS_LOGS / "step0_mapping.log").open(errors="replace") as lines:
-                    self.mapping_initialized = any("Map init done" in line for line in lines)
-            except OSError:
-                pass
-        map_init_done = self.mapping_initialized
-        active_map = ""
-        am_file = GOS_LOGS / ".active_map_name"
-        if am_file.is_file():
-            active_map = am_file.read_text(encoding="utf-8", errors="ignore").strip()
+        preview = session.get("preview") or {}
+        map_init_done = bool(session.get("phase") == "recording" and session.get("ready")
+                             and preview.get("poses") and preview.get("age", 99) < 5
+                             and not session.get("live_error") and session.get("elapsed",0) >= 4)
+        active_map = session.get("name", "")
+        step0_log = json.dumps({k:session[k] for k in (
+            "phase","name","elapsed","free_gib","preview","windows","points","loops",
+            "gravity_applied","gravity_tilt_deg","near_removed","other_removed","warning","error")
+            if k in session}, ensure_ascii=False, indent=2)
 
         with self.lock:
             busy = self.busy
@@ -241,8 +253,9 @@ class HubState:
             "ok": True,
             "profile": "mapping-nav",
             "mode": mode,
-            "busy": busy,
-            "busy_msg": busy_msg,
+            "busy": busy or session.get("phase") in ("closing","rebuilding","checking"),
+            "busy_msg": busy_msg if busy else "结束建图并校验 BIEVR 地图",
+            "record_phase": session.get("phase"),
             "last_action": last_action,
             "last_ok": last_ok,
             "last_output": last_output[-3000:],
@@ -382,18 +395,13 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="row">
         <label>地图名称：</label>
         <input type="text" id="mapNameInput" placeholder="留空按时间命名" style="width:180px;" />
-        <label>录包档位：</label>
-        <select id="bagModeSel">
-          <option value="lite" selected>lite（默认，仅录 IMU+里程计）</option>
-          <option value="off">off（不录包，最省空间）</option>
-          <option value="raw">raw（加录原始点云，排查用）</option>
-        </select>
+        <span>BIEVR · 双雷达与 IMU · 结束后回环优化</span>
         <button class="btn btn-green" id="btnMapStart" onclick="startMapping()">▶ 切换原厂模式并开始建图</button>
         <button class="btn btn-amber" id="btnMapStop" onclick="stopMapping()">■ 结束建图并保存校验</button>
       </div>
       <div class="grid2">
         <div class="subcard">
-          <h4>建图实时日志（step0_mapping.log）</h4>
+          <h4>机载录制与重建状态</h4>
           <pre class="logbox" id="step0Log">（尚未启动建图）</pre>
         </div>
         <div class="subcard">
@@ -494,14 +502,13 @@ async function postJson(url, body) {
 
 async function startMapping() {
   const mapName = document.getElementById("mapNameInput").value.trim() || ("site_" + Date.now());
-  const bagMode = document.getElementById("bagModeSel").value;
   showNotice(`正在切换到模式 1（恢复原厂行动模式 + 启动建图 ${mapName}）...`, "warn");
-  const res = await postJson("/api/hub/mode1/start", {map_name: mapName, bag_mode: bagMode});
+  const res = await postJson("/api/hub/mode1/start", {map_name: mapName});
   if (!res.ok) showNotice(res.error || "启动失败", "err");
 }
 
 async function stopMapping() {
-  showNotice("正在优雅停止建图、合并分片并校验地图（约 5–15 秒）...", "warn");
+  showNotice("正在结束录制，等待机载回环、清理和地图校验…", "warn");
   const res = await postJson("/api/hub/mode1/stop", {});
   if (!res.ok) showNotice(res.error || "停止失败", "err");
 }
@@ -574,7 +581,7 @@ async function pollStatus() {
 
     // 任务刚结束时弹出结果
     if (prevBusy && !d.busy && d.last_action) {
-      if (d.last_ok && d.last_action.includes("结束建图")) {
+      if (d.last_ok && d.last_action.includes("结束建图") && d.record_phase === "done") {
         const savedPcd = `${d.active_map || "site"}.pcd`;
         const sel = document.getElementById("navMapSel");
         if (sel && Array.from(sel.options).some(o => o.value === savedPcd)) sel.value = savedPcd;
@@ -593,9 +600,12 @@ async function pollStatus() {
     const mapBanner = document.getElementById("mapInitBanner");
     if (mapBanner) {
       const savedPcd = `${d.active_map || "site"}.pcd`;
-      if (d.busy && (d.busy_msg || "").includes("结束建图")) {
+      if (d.record_phase === "error" && !d.busy) {
         mapBanner.className = "banner warn";
-        mapBanner.innerHTML = `⏳ 正在结束建图并合并校验 <b>${savedPcd}</b>，请稍候（约 5–15 秒）...`;
+        mapBanner.textContent = "本次未生成地图，请检查机载录制与重建状态。";
+      } else if (d.busy && (d.busy_msg || "").includes("结束建图")) {
+        mapBanner.className = "banner warn";
+        mapBanner.innerHTML = `⏳ 正在结束录制并优化校验 <b>${savedPcd}</b>，请稍候…`;
       } else if (d.mode === "mapping") {
         if (d.map_init_done) {
           mapBanner.className = "banner ok";
@@ -604,7 +614,7 @@ async function pollStatus() {
           mapBanner.className = "banner warn";
           mapBanner.innerHTML = `⏳ 正在初始化建图 <b>${savedPcd}</b>，请让机器狗原地静止等待出现 Map init done...`;
         }
-      } else if ((d.last_action || "").includes("结束建图")) {
+      } else if ((d.last_action || "").includes("结束建图") && d.record_phase === "done") {
         if (d.last_ok) {
           mapBanner.className = "banner ok";
           mapBanner.innerHTML = `✅ <b>建图已保存完成（${savedPcd}）！</b> 下一步请前往 <b>「② 实机预览、规划与执行」</b> 检查地图并规划路径。 <button class="btn btn-primary" style="margin-left:10px;padding:4px 12px;font-size:12px;" onclick="quickUseMap('${savedPcd}')">前往检查地图并规划路径 →</button>`;
@@ -705,12 +715,17 @@ class Handler(BaseHTTPRequestHandler):
 
         if path in ("/api/hub/mode1/start", "/api/hub/mode1/stop", "/api/hub/mode2/start"):
             procs = "\n".join(get_container_procs())
-            mapping = "super_lio_node" in procs
+            session = bievr("status")
+            recording = session.get("phase") in RECORDING
+            mapping = recording or "super_lio_node" in procs
+            if session.get("phase") in ("unknown","closing","rebuilding","checking"):
+                self._send_json({"ok":False, "error":session.get("error") or "请等待机载建图任务结束"}, HTTPStatus.CONFLICT)
+                return
             if mapping != (path == "/api/hub/mode1/stop"):
                 self._send_json({"ok": False, "error": "请先结束建图并保存" if mapping else "当前没有建图任务"},
                                 HTTPStatus.CONFLICT)
                 return
-            if path == "/api/hub/mode2/start" and ("bridge_dryrun:=false" in procs or HUB.active_mode_hint == "nav_live"):
+            if path.endswith("/start") and ("bridge_dryrun:=false" in procs or HUB.active_mode_hint == "nav_live"):
                 self._send_json({"ok": False, "error": "请先停止实车导航并恢复原厂模式"}, HTTPStatus.CONFLICT)
                 return
 
@@ -724,13 +739,12 @@ class Handler(BaseHTTPRequestHandler):
                     (GOS_DATA / "routes" / (map_name + ".stairwell_zones.json")).exists()):
                 self._send_json({"ok": False, "error": "已有同名地图或标定，请换一个名称"}, HTTPStatus.CONFLICT)
                 return
-            bag_mode = str(body.get("bag_mode") or "lite")
-            if bag_mode not in ("lite", "off", "raw"):
-                bag_mode = "lite"
+            if not session.get("ok") or not session.get("available"):
+                self._send_json({"ok":False, "error":session.get("error") or "机载 BIEVR 不完整"}, HTTPStatus.CONFLICT)
+                return
 
             def job():
                 logs = []
-                HUB.mapping_initialized = False
                 HUB.active_mode_hint = "mapping"
                 rc0, out0 = run_gos(["stop"], timeout=45)
                 logs.append("[GOS stop]\n" + out0)
@@ -740,9 +754,9 @@ class Handler(BaseHTTPRequestHandler):
                 logs.append("[NOS restore normal]\n" + out1)
                 if rc1 != 0:
                     return False, out1
-                rc2, out2 = run_gos(["map-start", map_name, "--bag", bag_mode], timeout=60)
-                logs.append("[GOS map-start]\n" + out2)
-                return rc2 == 0, "\n".join(logs)
+                result = bievr("start", map_name)
+                logs.append(result.get("error") or "BIEVR 录制已启动，等待首帧。")
+                return result.get("ok", False), "\n".join(logs)
 
             ok, msg = HUB.start_job(f"模式 1：开始建图 ({map_name})", job)
             self._send_json({"ok": ok, "message": msg} if ok else {"ok": False, "error": msg})
@@ -750,6 +764,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/hub/mode1/stop":
             def job():
+                if recording:
+                    result = bievr("stop", session["id"])
+                    HUB.active_mode_hint = "idle"
+                    return result.get("ok", False), result.get("error") or "机载任务正在结束录制"
                 rc, out = run_gos(["map-stop"], timeout=90)
                 HUB.active_mode_hint = "idle"
                 return rc == 0, out
@@ -783,6 +801,9 @@ class Handler(BaseHTTPRequestHandler):
             def job():
                 logs = []
                 if live:
+                    mode_rc, mode_msg = run_gos(["nav-check-mode"], timeout=12)
+                    if mode_rc:
+                        return False, "未确认导航模式，未暂停原厂规划。请先用遥控器切换。\n" + mode_msg
                     rc_n, out_n = nos_planner_set("stop")
                     logs.append("[NOS stop planner.service]\n" + out_n)
                     st = nos_planner_status()

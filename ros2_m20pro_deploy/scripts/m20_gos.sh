@@ -354,6 +354,9 @@ cmd_up() {
 }
 
 cmd_build() {
+  if [[ "$IN_CONTAINER" == false && -d "$WS_HOST_DIR/m20-bievr" ]]; then
+    bash "$REPO_DIR/tools/pct_preprocess/build_gos.sh"
+  fi
   local fast_mode=false
   if [[ "${1:-}" == "--fast" || "${1:-}" == "fast" ]]; then
     fast_mode=true
@@ -738,6 +741,10 @@ echo 'Open in browser: http://${GOS_HOST}:${port}'
 "
 }
 
+check_navigation_mode() {
+  python3 "$REPO_DIR/src/planner/plan_manage/scripts/m20_basic_client.py"
+}
+
 cmd_nav() {
   require_mapping_idle
   local mode_kind="$1"
@@ -790,6 +797,7 @@ cmd_nav() {
 
   local bridge_flag="--dryrun"
   if [[ "${mode_kind}" == "live" ]]; then
+    check_navigation_mode
     bridge_flag="--live-chassis"
     echo "========================================================================"
     echo " [LIVE CHASSIS MODE] Will publish /GAIT (${gait}, auto=${auto_gait}) and /NAV_CMD!"
@@ -817,6 +825,16 @@ cmd_nav() {
   done
 
   ensure_container
+  # Check the actual container ABI, map and calibration before changing workloads.
+  if [[ -d "$WS_HOST_DIR/m20-bievr" || -d /ws/m20-bievr ]]; then
+    local safe_pcd
+    printf -v safe_pcd '%q' "$pcd"
+    run_in_container "
+set -e
+python3 /ws/m20-bievr/mapper/start_localizer.py --verify $safe_pcd
+PYTHONPATH=src/planner/plan_manage/scripts python3 -c 'from tools.pct_preprocess.pct_global import verify_onboard; verify_onboard()'
+"
+  fi
   ensure_imu_relay
   stop_workloads
 
@@ -1013,6 +1031,7 @@ case "${SUBCMD}" in
   route-record) cmd_route_record "$@" ;;
   editor)       cmd_editor "$@" ;;
   nav-dryrun)   cmd_nav "dryrun" "$@" ;;
+  nav-check-mode) check_navigation_mode ;;
   nav-live)     cmd_nav "live" "$@" ;;
   stop)         stop_workloads ;;
   down)         cmd_down "$@" ;;

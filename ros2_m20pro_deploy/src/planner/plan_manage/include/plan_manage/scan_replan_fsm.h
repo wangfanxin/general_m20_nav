@@ -64,6 +64,8 @@ namespace scan_planner
     double clamped_settled_since_{-1.0};
     double last_odom_yaw_rate_{0.0};
     int64_t route_stamp_{0};
+    int64_t cancelled_through_{0};
+    rclcpp::Subscription<std_msgs::msg::Int64>::SharedPtr cancel_sub_;
     double last_odom_sec_{-1.0}, last_odom_stamp_{-1.0}, retry_after_{0.};
     double last_replan_end_sec_{-1.0};
     double last_unfreeze_sec_{-1.0};

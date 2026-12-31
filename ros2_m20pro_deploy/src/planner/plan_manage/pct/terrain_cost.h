@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // A cost exemption is not a new surface, a new graph edge or a gait command.
-constexpr float low_rise=.12f, ring_tolerance=.025f;
+constexpr float low_rise=Astar::kLowRise, ring_tolerance=.025f;
 
 float terrain_cost(float dx,float dy) {
   const float grad=std::hypot(dx,dy);
@@ -95,6 +95,7 @@ void build_search_costs(std::vector<Surface>& nodes, Lookup column, Height heigh
     }
     // search_cost held the sampling/headroom penalty during map assembly.
     const float penalty=p.search_cost;
-    p.search_cost=std::min(p.cost,std::max(p.other_cost,terrain_cost(dx,dy)+penalty));
+    p.terrain=std::min(p.cost,terrain_cost(dx,dy)+penalty);
+    p.search_cost=std::max(p.other_cost,p.terrain);
   }
 }
