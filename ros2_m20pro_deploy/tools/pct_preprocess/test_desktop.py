@@ -363,3 +363,27 @@ def test_reference_requires_original_floor_evidence_in_every_strip(terrain):
         assert not cache.pct().supported(result)
     else:
         assert result is None
+
+
+def test_reference_identity_checks_map_envelope_and_exact_xyz():
+    from types import SimpleNamespace
+    from m20_pct import UNCALIBRATED
+    cache = editor.PlanningCache(np.zeros((2, 3)), envelope=UNCALIBRATED)
+    cache.desktop = SimpleNamespace(digest='a'*64)
+    pts = [[0., -0., -.5], [1., 0., -.5]]
+    expected = editor.reference_digest(cache, pts, 'world')
+    pts[0][1] = 0
+    assert editor.reference_digest(cache, pts, 'world') == expected
+    assert editor.reference_digest(cache, pts, 'map') != expected
+    assert editor.reference_digest(cache, pts[::-1], 'world') != expected
+    changed = np.array(pts)
+    changed[1, 2] += 1e-9
+    assert editor.reference_digest(cache, changed, 'world') != expected
+    changed[1, 2] = np.nan
+    with pytest.raises(ValueError):
+        editor.reference_digest(cache, changed, 'world')
+    cache.desktop.digest = 'b'*64
+    assert editor.reference_digest(cache, pts, 'world') != expected
+    cache.desktop.digest = 'a'*64
+    cache.envelope = editor.DESKTOP
+    assert editor.reference_digest(cache, pts, 'world') != expected

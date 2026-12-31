@@ -51,7 +51,7 @@ if($c){[Console]::Write($c.GetNetworkCredential().Password)}"""
 
 
 def arguments(action, body):
-    if action == 'nav-join':
+    if action in ('nav-join','nav-enter'):
         return ['status']
     if action in ('nav-dryrun','nav-live','nav-stop') and body.get('confirm_idle') is True:
         if action == 'nav-stop':
@@ -157,13 +157,15 @@ class DesktopRecorder:
             raise RuntimeError('未收到机载录制服务的有效响应，请检查 GOS 安装。') from None
 
     def _restore(self, remember, *, pause=False):
+        if pause:
+            self._nav_command(['nav-check-mode'])
         cached = vault('read', nos=True) if remember else ''
         secret = cached or credential(nos=True)
         # After the interactive prompt, check the actual GOS processes again.
         check = self._run(['check-idle'])
         if not check.get('ok') or check.get('idle') is not True:
             raise RuntimeError(check.get('error') or '未确认 GOS 空闲，已取消恢复。')
-        if pause:
+        if pause and not cached:
             self._nav_command(['nav-check-mode'])
         env = dict(os.environ, SSH_ASKPASS=str(HERE/'askpass.sh'), SSH_ASKPASS_REQUIRE='force',
                    DISPLAY=':0', M20_RECORDER_LOGIN=secret)
@@ -226,6 +228,11 @@ class DesktopRecorder:
                 raise RuntimeError('尚未确认导航已结束，请保持原厂规划暂停。')
             return dict(ok=True, notice='已确认机载导航结束。需要原厂规划时，去录制页点恢复。')
         url = self._editor_url()
+        # Only the operator's real-mode button can enter. Reopening an active
+        # session must not start another bridge, stop NOS or resend a path.
+        entering = action == 'nav-enter'
+        if entering:
+            action = 'nav-live' if self._run(['check-idle']).get('idle') is True else 'nav-join'
         start = action != 'nav-join'
         if start:
             # The browser supplies no remote path. Resolve by content, not by basename.
@@ -255,7 +262,7 @@ class DesktopRecorder:
                 if (s.get('profile')=='mapping-nav' and s.get('online') and s.get('pct_strategy')=='wide'
                         and live.get('bridge_alive') and isinstance(dry,bool)
                         and (not start or (s.get('pcd_name')==name and dry==(action=='nav-dryrun')))):
-                    return dict(ok=True, url=url, dryrun=dry, map=s['pcd_name'])
+                    return dict(ok=True, url=url, dryrun=dry, map=s['pcd_name'], joined=not start)
             except (OSError, ValueError):
                 pass
             time.sleep(1)

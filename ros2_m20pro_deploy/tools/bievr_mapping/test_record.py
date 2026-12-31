@@ -98,12 +98,15 @@ def test_nav_requires_explicit_mode_current_map_and_idle(tmp_path,monkeypatch):
         with pytest.raises(RuntimeError):
             call('nav-live',dict(body,confirm_chassis=True))
         assert call('nav-join')['ok'] and not seen
+        assert call('nav-enter',dict(map_id='current'))['joined'] and not seen
         status.update(idle=True)
         assert call('nav-dryrun')['dryrun'] and seen[0][:3]==['nav-dryrun','--pcd','site.pcd']
         response['live']['bridge_status']['dryrun']=False
         assert not call('nav-live',dict(body,confirm_chassis=True))['dryrun']
         assert seen[1]==('NOS',True) and seen[2][0]=='nav-live'
         assert call('nav-stop')['ok'] and seen[3]==['stop']
+        assert not call('nav-enter',dict(map_id='current'))['joined']
+        assert seen[4]==('NOS',True) and seen[5][0]=='nav-live'
     finally:
         d._close()
         d.session.cleanup()

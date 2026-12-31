@@ -43,6 +43,9 @@ if [[ "${REPO_PARENT##*/}" == m20-mapping-nav && -d "${REPO_PARENT}/../m20-bievr
   : "${M20_CPUSET:=0-7}"
 fi
 DATA_HOST_DIR="${M20_DATA_HOST_DIR:-${WS_HOST_DIR}/data}"
+if [[ -z "${M20_CLEARANCE_FILE:-}" ]] && [[ -f "$DATA_HOST_DIR/walking-envelope.json" || -f /ws/data/walking-envelope.json ]]; then
+  export M20_CLEARANCE_FILE=/ws/data/walking-envelope.json
+fi
 
 GOS_HOST="${M20_GOS_HOST:-10.21.31.104}"
 CONTAINER_NAME="${M20_CONTAINER_NAME:-scan_planner_m20pro}"

@@ -73,7 +73,7 @@ try {
     if (!$locked) { return }
     if (!(Test-M20LocalConsole)) {
         $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
-        $arguments = '--distribution {0} --cd "{1}" --exec bash -c "mkdir -p data/sim_outputs && export PYTHONUNBUFFERED=1 M20_DESKTOP_CAPTURE=1 && exec bash scripts/m20_pc.sh demo-stairs 18088 >data/sim_outputs/local-console.log 2>&1"' -f $Distro, $root
+        $arguments = '--distribution {0} --cd "{1}" --exec bash -c "mkdir -p data/sim_outputs && export PYTHONUNBUFFERED=1 M20_DESKTOP_CAPTURE=1 && exec bash scripts/m20_pc.sh console 18088 >data/sim_outputs/local-console.log 2>&1"' -f $Distro, $root
         $service = Start-Process -FilePath $wsl -ArgumentList $arguments -WindowStyle Hidden -PassThru
         $deadline = [Diagnostics.Stopwatch]::StartNew()
         do {

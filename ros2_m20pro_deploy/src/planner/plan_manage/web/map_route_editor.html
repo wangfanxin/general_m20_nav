@@ -905,6 +905,12 @@
   #pctPins span:first-child{background:#008966}
   #pctHover{z-index:5;transform:translate(-50%,-50%);width:23px;height:23px;border:2px solid #fff;border-radius:50%;background:#13b89577;box-shadow:0 0 0 2px #007e79}
   #pctHover span{position:absolute;left:23px;top:-13px;background:#123846ed;color:white;font:600 12px/1.8 var(--mono);border-radius:7px;padding:5px 10px;white-space:nowrap}
+  .route-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+  .route-actions .btn-cta{min-width:0;font-size:16px;padding:12px 6px;margin:0;animation:none}
+  .route-actions button:disabled{background:#e9eef5;color:#68798f;box-shadow:none;cursor:default;filter:none;transform:none}
+  #btnPlan.ready:enabled{background:#eef5ff;color:#1e50ad;box-shadow:inset 0 0 0 1px #c5d7f7}
+  #poseGuide{position:fixed;pointer-events:none;transform-origin:0 50%;height:4px;background:#c03980;z-index:100;border-radius:3px;box-shadow:0 0 0 1px white}
+  #poseGuide:after{content:"";position:absolute;right:-4px;top:-5px;border-left:14px solid #c03980;border-top:7px solid transparent;border-bottom:7px solid transparent}
   #pctOptions{display:inline-flex;align-items:center;gap:6px}
   #pctOptions[hidden]{display:none}
   .solid-view #rvizStatsHint{top:auto;left:12px;right:auto;bottom:10px;font-size:12px;color:#426178}
@@ -973,7 +979,7 @@
         <canvas id="mapCanvas"></canvas>
         <canvas id="rvizCanvas"></canvas>
         <span class="rviz-hint" id="rvizStatsHint"></span>
-        <div id="pctPins"></div><div id="pctHover"><span></span></div>
+        <div id="poseGuide" hidden></div><div id="pctPins"></div><div id="pctHover"><span></span></div>
         <span id="planNote"></span>
 
         <!-- 左上悬浮楼层栏 + 工具栏 -->
@@ -996,13 +1002,9 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
               依次选点
             </button>
-            <button id="toolGoal" class="tool-btn" onclick="setTool('goal')" title="从起点到目标自动规划">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
-              单点目标
-            </button>
             <button id="toolPose" class="tool-btn" onclick="setTool('pose')" title="离线/仿真设起点；实机下发 3D /initialpose 重定位初值">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
-              设起点/重定位
+              <span class="poseText">设置起点</span>
             </button>
             <div id="yawInlineWrap" class="yaw-inline" title="实机 /initialpose 偏航角 (度)">
               <span>Yaw°</span>
@@ -1028,13 +1030,10 @@
             <label hidden style="display:none"><input type="checkbox" id="box3D"></label>
             <div id="pctOptions">
               <button class="tool-btn" onclick="focusSelection()">聚焦选点</button>
-              <select id="pctTool" aria-label="地面选点方式" onchange="setTool(this.value)">
-                <option value="waypoint">依次选点</option><option value="goal">单点目标</option><option value="pose">设置起点</option>
-              </select>
+              <button id="pctWaypoint" class="tool-btn active" onclick="setTool('waypoint')">选点</button>
+              <button id="pctPose" class="tool-btn" onclick="setTool('pose')"><span class="poseText">设置起点</span></button>
               <label title="下拉剖开上方遮挡，保留真实高度"><span>剖切</span><input id="pctCeiling" aria-label="隐藏上方地面" type="range" min="0" max="100" value="100" oninput="queueModelCut()"><output id="pctLevel">全高</output></label>
               <label><input id="pctWalls" type="checkbox" checked onchange="refreshModel(false)">淡墙</label>
-              <label id="pctRawLabel" title="对比拟合地面和原始栅格。选点与净空检查始终使用原始数据。" hidden><input id="pctRaw" type="checkbox" onchange="refreshModel(false)">原始格高</label>
-              <label title="额外显示未与建图轨迹关联的候选表面，可能包含天花板"><input id="pctAll" type="checkbox" onchange="refreshModel(true)">未核实面</label>
             </div>
             <span class="dh-divider"></span>
             <button class="tool-btn" onclick="set3DPreset('iso')">斜视</button>
@@ -1121,26 +1120,19 @@
       <!-- Card 1: 模式与执行 (MODE & EXECUTION) -->
       <section class="card side-card">
         <div class="sc-hdr">
-          <div class="sc-title">模式与执行 <span>(MODE &amp; EXECUTION)</span></div>
+          <div class="sc-title" id="modeTitle">导航模式</div>
         </div>
         <div class="seg-switch">
-          <button id="btnModeSim" class="seg-btn active" onclick="setRunMode('sim')">仿真模式 (SIMULATION)</button>
-          <button id="btnModeReal" class="seg-btn" onclick="setRunMode('real')">实机模式 (REAL ROBOT)</button>
-        </div>
-        <button id="btnPrimaryExec" class="btn-cta" onclick="onPrimaryExecute()">
-          <span id="btnPrimaryExecLabel">▶ 一键启动仿真 (START SIMULATION)</span>
-        </button>
-        <div id="simCtrlSubrow" class="cta-subrow">
-          <button class="btn" onclick="stopSimulation(false)">⏸ 暂停</button>
-          <button class="btn" onclick="stopSimulation(true)">⏹ 重置起点</button>
+          <button id="btnModeSim" class="seg-btn active" onclick="setRunMode('sim')">仿真模式</button>
+          <button id="btnModeReal" class="seg-btn" onclick="setRunMode('real')">实机模式</button>
         </div>
         <div id="realPreflightBox" class="preflight-box">
           <div class="pf-hdr">
-            <span>实机起跑前自检 (PREFLIGHT)</span>
+            <span>机器狗定位</span>
             <button class="btn btn-xs" onclick="runFullPreflightCheck()">刷新自检</button>
           </div>
           <div class="pf-grid">
-            <div id="pfRelocRow" class="pf-row offline"><span class="pf-name">重定位</span><span id="pfRelocVal" class="pf-val">检测中...</span></div>
+            <div id="pfRelocRow" class="pf-row offline"><span class="pf-name">位姿</span><span id="pfRelocVal" class="pf-val">检测中...</span></div>
             <div id="pfExecRow" class="pf-row offline"><span class="pf-name">开始执行</span><span id="pfExecVal" class="pf-val">检测中...</span></div>
             <div id="pfEstopRow" class="pf-row offline"><span class="pf-name">急停链路</span><span id="pfEstopVal" class="pf-val">检测中...</span></div>
           </div>
@@ -1155,33 +1147,22 @@
         </div>
 
         <div id="pctSelection" class="fp-group-list"></div>
-        <label id="pctBaselineLabel" hidden style="font-size:12px;color:#485e76"
-               title="只比较离线路线。三种净距偏好都保留机身占用、支撑检查和实时保护。">
-          离线路线
-          <select id="pctPreference" onchange="comparePctSearch()" style="margin-left:6px">
-            <option value="wide">净距优先 · 平滑</option>
-            <option value="balanced">均衡</option>
-            <option value="compact">对照 · 仅加 8 cm 软余量</option>
-            <option value="baseline">对照 · 原始 A* 代价</option>
-          </select>
-        </label>
-
         <div class="action-strip">
           <button class="btn btn-xs" onclick="undoPoint()">↩ 撤回</button>
           <button class="btn btn-xs" onclick="clearRoute()">🗑 全部清空</button>
         </div>
 
-        <button class="btn btn-primary-outline" onclick="planSelection()">
-          重新规划
+        <div class="route-actions">
+          <button id="btnPlan" class="btn-cta" onclick="planSelection()" disabled>规划路线</button>
+        <button id="btnPrimaryExec" class="btn-cta" disabled onclick="onPrimaryExecute()">
+          <span id="btnPrimaryExecLabel">启动仿真</span>
         </button>
-
-        <div id="validationBanner" class="val-banner">
-          <span class="val-icon">i</span>
-          <div>
-            <div><b>尚未生成完整 Mode 3 路径</b></div>
-            <div class="val-sub">在实色地面选择起点和目标，路线自动生成</div>
-          </div>
         </div>
+        <div id="simCtrlSubrow" class="cta-subrow">
+          <button class="btn" onclick="stopSimulation(false)">⏸ 暂停</button>
+          <button class="btn" onclick="stopSimulation(true)">⏹ 重置起点</button>
+        </div>
+        <div id="validationBanner" class="val-banner"></div>
 
         <details class="acc" hidden id="trackCheck" ontoggle="if(this.open) showTrackCheck()">
           <summary>检查录制轨迹上的断口</summary>
@@ -1212,7 +1193,7 @@
         </details>
 
         <details class="acc">
-          <summary>单点目标 / 手输坐标规划</summary>
+          <summary>输入目标坐标</summary>
           <div style="font-size:11px;color:var(--text-2);margin-top:5px;line-height:1.5;">
             <div>起点: <code id="startText" class="mono">自动取起点</code></div>
             <div>目标: <code id="goalText" class="mono">未选</code></div>
@@ -1220,7 +1201,7 @@
           <div class="row">
             <input id="manualGoalX" type="number" step="0.1" placeholder="目标 X (m)" style="flex:1;" />
             <input id="manualGoalY" type="number" step="0.1" placeholder="目标 Y (m)" style="flex:1;" />
-            <button class="btn btn-xs btn-solid-primary" onclick="planManualGoal()">规划</button>
+            <button class="btn btn-xs btn-solid-primary" onclick="planManualGoal()">设为目标</button>
           </div>
         </details>
       </section>
@@ -1230,7 +1211,7 @@
         <div class="row"><input id="pctName" type="text" maxlength="28" placeholder="例如 308 室" style="flex:1">
           <button class="btn btn-xs" onclick="rememberPlace()">标记末点</button></div>
         <div id="pctPlaces"></div><div id="heightHint" style="font-size:11px;color:var(--muted)"></div><div id="heightWarning" hidden></div>
-        <div style="color:var(--muted);font-size:11px;margin-top:7px">按地图保存在本机浏览器。点击地址只规划路线。</div>
+        <div style="color:var(--muted);font-size:11px;margin-top:7px">按地图保存在本机浏览器。点击地址设为目标。</div>
       </section>
     </aside>
   </div>
@@ -1441,8 +1422,9 @@ function resetView() {
 function setTool(tool) {
   state.tool = tool;
   document.getElementById("toolFloorPath").className = "tool-btn" + (tool === "waypoint" ? " active" : "");
-  document.getElementById("toolGoal").className = "tool-btn" + (tool === "goal" ? " active-amber" : "");
-  document.getElementById("pctTool").value=tool;
+  document.getElementById("pctWaypoint").classList.toggle("active",tool==="waypoint");
+  document.getElementById("pctPose").classList.toggle("active",tool==="pose");
+  if(tool==="pose" && state.runMode==="real") showToast("按住机器狗所在的地面，向机头方向拖动后松开");
   document.getElementById("toolPose").className = "tool-btn" + (tool === "pose" ? " active" : "");
   document.getElementById("yawInlineWrap").classList.toggle("show", tool === "pose");
   mapCanvas.style.cursor="crosshair";
@@ -1451,6 +1433,11 @@ function setTool(tool) {
 
 function setRunMode(mode) {
   state.runMode = mode;
+  document.querySelectorAll(".poseText").forEach(el=>el.textContent=mode==="real"?"重定位":"设置起点");
+  if(state.online && window.parent!==window) {
+    document.getElementById("btnModeSim").parentElement.style.display="none";
+    document.getElementById("modeTitle").textContent="实机模式";
+  }
   document.getElementById("btnModeSim").className = "seg-btn" + (mode === "sim" ? " active" : "");
   document.getElementById("btnModeReal").className = "seg-btn" + (mode === "real" ? " active" : "");
   updateExecutionUI();
@@ -1506,20 +1493,67 @@ function robotAnchor() {
   return p ? [p.x, p.y, p.z - state.bodyHeight] : null;
 }
 function fmtXYZ(p) { return p.map(v => v.toFixed(2)).join(" / "); }
+function detachReference() {
+  if(!state.referenceId)return;
+  state.referenceId=null;
+  history.replaceState(null,"",location.pathname+location.search);
+}
+async function receiveDesktopReference() {
+  const id=location.hash.match(/^#reference=([a-f0-9]{64})$/)?.[1];
+  if(!id || !state.online || window.parent===window) return;
+  const box=document.getElementById("validationBanner");
+  const origin="http://127.0.0.1:18088";
+  resetSelection();
+  state.referenceId=id;
+  applyNewWaypoints([],[],null);
+  box.textContent="正在核对桌面航点、地图和机身净空…";
+  try {
+    const route=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{
+        window.removeEventListener("message",receive);
+        reject(new Error("未收到桌面路线，请返回桌面重新连接。"));
+      },8000);
+      function receive(ev) {
+        if(ev.origin!==origin || ev.source!==window.parent || ev.data?.type!=="m20-reference" ||
+           ev.data?.reference_id!==id) return;
+        window.removeEventListener("message",receive);
+        clearTimeout(timer);
+        resolve(ev.data);
+      }
+      window.addEventListener("message",receive);
+      window.parent.postMessage({type:"m20-reference-ready",id},origin);
+    });
+    if(route.map_id!==state.mapId) throw new Error("机载地图与桌面不同，请重新同步。");
+    const r=await apiPost("/api/validate_route",{waypoints:route.waypoints,reference_id:id});
+    if(state.referenceId!==id || route.map_id!==state.mapId) return;
+    if(!r.ok || !r.validation?.passed || r.reference_id!==id)
+      throw new Error(r.error||r.validation?.errors?.join(" / ")||"机载路线复核失败。");
+    applyNewWaypoints(route.waypoints,null,r.validation);
+    renderSelection();
+    updateStartGoalText();
+    updateExecutionUI();
+  } catch(err) {
+    if(state.referenceId!==id)return;
+    box.className="val-banner fail";
+    box.textContent="未载入，未下发 · "+err.message;
+  }
+}
 function renderSelection() {
   const group = document.getElementById("pctSelection");
   group.replaceChildren();
   const start = robotAnchor() || state.virtualStart;
-  const pts = start ? [start, ...state.pctPoints] : state.pctPoints;
+  const waiting = state.runMode==="real" && !start && !state.referenceId;
+  const pts = state.referenceId && state.waypoints.length ?
+    [state.waypoints[0],state.waypoints.at(-1)] : start ? [start, ...state.pctPoints] : state.pctPoints;
   if (!pts.length) {
-    group.textContent = "点选实色地面。首点为起点，后续点按顺序经过。";
+    group.textContent = waiting ? "正在等待机器狗定位，可在地图上重定位。" : "在地面上依次标记起点、途经点和目标。";
     return;
   }
   pts.forEach((p,i) => {
     const line = document.createElement("div");
     line.className = "pct-row";
     const title = document.createElement("b");
-    title.textContent = i === 0 ? "起点" : i===pts.length-1 ? "目标" : "途经 "+i;
+    title.textContent = i === 0 && !waiting ? "起点" : i===pts.length-1 ? "目标" : "途经 "+i;
     const value = document.createElement("code");
     value.textContent = fmtXYZ(p);
     line.append(title,value);
@@ -1527,6 +1561,8 @@ function renderSelection() {
   });
 }
 function resetSelection() {
+  detachReference();
+  state.planning=false;
   ++state.planSeq;
   state.virtualStart=null;
   state.pctPoints=[];
@@ -1535,6 +1571,8 @@ function resetSelection() {
 
 }
 function selectionChanged() {
+  detachReference();
+  state.planning=false;
   ++state.planSeq;
   state.lastGoal=state.pctPoints.at(-1)||null;
   state.routeDirty=!!state.pctPoints.length;
@@ -1543,20 +1581,17 @@ function selectionChanged() {
   updateStartGoalText();
 }
 function undoPoint() {
+  if(state.referenceId)return clearRoute();
   if (state.pctPoints.length) state.pctPoints.pop();
   else if(state.virtualStart) state.virtualStart=null;
   else return showToast("没有可撤回的选点");
   selectionChanged();
 }
 function getEffectiveStart() {
-  return robotAnchor() || state.virtualStart || state.pctPoints[0] || null;
-}
-function comparePctSearch() {
-  if(state.pickPending || state.pctPoints.length+(robotAnchor()||state.virtualStart?1:0)<2)return;
-  selectionChanged();
-  planSelection();
+  return state.runMode==="real"?robotAnchor():state.virtualStart || state.pctPoints[0] || null;
 }
 async function planSelection() {
+  if(state.referenceId || state.planning)return false;
   if (state.pickPending) return false;
   const start = robotAnchor() || state.virtualStart;
   if (state.runMode==="real" && (!state.online || !robotAnchor())) {
@@ -1566,18 +1601,18 @@ async function planSelection() {
   const points = start ? [start,...state.pctPoints] : state.pctPoints.slice();
   if (points.length < 2) { showToast("请再选择一个目标点",true); return false; }
   const seq=++state.planSeq;
+  state.planning=true;
+  updateExecutionUI();
   const msg=document.getElementById("validationBanner");
   msg.className="val-banner";
   msg.textContent=state.desktopPlanner?"正在优化路线并复核净空，首次编译或建图可能需要几分钟…":"正在检查地面连通性与机身净空…";
   try {
-    const preference=state.desktopPlanner?document.getElementById("pctPreference").value:"wide";
-    const res = await apiPost("/api/plan_pct", {points, map_id:state.mapId,
-      preference, baseline:!state.online && preference==="baseline"});
+    const res = await apiPost("/api/plan_pct", {points, map_id:state.mapId});
     if(seq!==state.planSeq) return false;
     if(!res.ok) throw new Error(res.error || "未找到路线");
     state.routeDirty=false;
     applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation);
-    showToast("PCT · "+res.validation.stats.total_length_m+" m · "+res.planning_ms+" ms");
+    renderSelection();
     return true;
   } catch(err) {
     if(seq===state.planSeq) {
@@ -1586,6 +1621,8 @@ async function planSelection() {
       msg.className="val-banner fail"; msg.textContent=err.message;
     }
     return false;
+  } finally {
+    if(seq===state.planSeq){state.planning=false;updateExecutionUI();}
   }
 }
 async function chooseSurface(x,y) {
@@ -1611,12 +1648,14 @@ async function chooseSurface(x,y) {
 async function selectPoint(p,tool) {
   if (!p || state.execInFlight) return;
   if (tool==="pose") {
-    if(state.runMode==="real" && state.online) {
+    if(state.runMode==="real") {
+      if(!state.online)return showToast("定位未连接",true);
       const yaw=(Number(document.getElementById("initPoseYawDeg").value)||0)*Math.PI/180;
       const res=await apiPost("/api/publish_initialpose",{x:p[0], y:p[1],ground_z:p[2],yaw,map_id:state.mapId});
       if (!res.ok) return showToast(res.error||"重定位失败",true);
+      if(res.warning)return showToast(res.warning,true);
       state.realTrail=[];
-      showToast(res.warning||"已发送重定位初值",!!res.warning);
+      showToast("已发送重定位初值");
     } else state.virtualStart=p;
     selectionChanged();
     setTool("waypoint");
@@ -1629,7 +1668,6 @@ async function selectPoint(p,tool) {
     state.pctPoints=[p];
   } else state.pctPoints.push(p);
   selectionChanged();
-  if (robotAnchor() || state.virtualStart || state.pctPoints.length>=2) await planSelection();
 }
 async function pickXY(x,y,tool) {
   if(state.pickPending || state.execInFlight) return;
@@ -1710,6 +1748,7 @@ function applyNewWaypoints(wps, comWps, validation) {
   state.validation = validation || null;
   recomputeRouteCumS();
   renderValidationBanner();
+  updateExecutionUI();
   renderWaypointTable();
   drawMap();
   drawProfile();
@@ -1726,30 +1765,12 @@ function renderValidationBanner() {
   const v = state.validation;
   if (!v) {
     box.className = "val-banner";
-    box.innerHTML = `<span class="val-icon" style="background:#CBD5E1;color:#334155;">i</span>
-      <div><div><b>尚未生成完整 Mode 3 路径</b></div>
-      <div class="val-sub">在实色地面选择起点和目标，路线自动生成</div></div>`;
+    box.textContent=state.routeDirty ? (state.pctPoints.length>1 || state.runMode==="real" || state.virtualStart ?
+      "已标点，可继续加点或点击规划路线。" : "已选起点，请选择目标。") :
+      state.runMode==="real"?"以机器狗当前位置为起点，点选目标。":"选点后点击规划路线。";
     return;
   }
   const s = v.stats || {};
-  const opt=s.optimizer;
-  const searchFit=s.flat_search,planes=searchFit?.planes||[];
-  const fallback={raw_only:"局部拟合未通过复核",recheck:"平面重搜未通过复核",no_level:"没有连续可靠的平地"}[searchFit?.status];
-  const single=searchFit?.status==="static"||searchFit?.status==="baseline";
-  const mode={wide:"净距优先",balanced:"均衡",compact:"8 cm 软余量",baseline:"原始代价"}[searchFit?.preference];
-  const flatSummary=single?
-    `单次 M20 A* · ${mode||"静态地面＋转向代价"} · 栅格转向 ${searchFit.grid_turns} 次`:
-    !searchFit?"":`A* ${searchFit.passes} 轮 · `+(planes.length?
-    `水平参考面 ${planes.length} 段`+
-    (planes.length===1?` · 机身 Z ${planes[0].body_z.toFixed(3)} m`:""):
-    (fallback||"未采用水平面")+"，保留原路线");
-  const search=!opt?.upstream_legs?"M20 搜索":opt.upstream_legs===opt.legs?"上游 PCT 搜索":"上游 PCT 与 M20 分段搜索";
-  const optimization=!opt?"":opt.unavailable?"M20 搜索 · 优化器不可用，请检查 pct-setup":
-    search+(opt.fitted?(opt.level_curves?" · GPMP + OSQP 候选":" · GPMP + OSQP 分段优化"):
-      opt.level_curves||opt.corridor_spans?"":" · 保留搜索路线")+
-    (opt.level_curves?` · 平地直线或缓弯 ${opt.level_curves} 段`:"")+
-    (opt.corridor_spans?` · 已分段拉直 ${opt.corridor_spans} 段`:"")+
-    (opt.preprocess_failed?" · 上游切片不可用":"")+(opt.rejected?" · 优化未通过复核":"");
   const caution = v.passed && s.near_guard;
   const cls = caution ? "caution" : v.passed ? "pass" : "fail";
   const ico = caution ? "!" : v.passed ? "✓" : "✕";
@@ -1759,7 +1780,7 @@ function renderValidationBanner() {
     `${t.name}（距起点 ${t.start_m}–${t.end_m} m）`).join(" · ");
   const model = {simulation:"离线估算", measured:"实测外形", unverified:"未标定"}[s.envelope_source];
   const roof = Number.isFinite(s.roof_min_m) ? `上方回波最低 ${+(s.roof_min_m*100).toFixed(1)} cm` : "上方无回波";
-  const clearance = model ? `<div class="val-sub" title="根据沿线点云估算，无回波的区域净空未知。平地按整机外形和余量检查，坡段从严。">${model} · 平地须高于 ${+(s.required_height_m*100).toFixed(1)} cm · ${roof}</div>` : "";
+  const clearance = model ? `<div class="val-sub" title="地面到上方障碍的可用高度。机身参考点离地 50 cm。坡段和楼梯按 80 cm 复核，无回波时净空未知。">${model} · 平地净空须大于 ${+(s.required_height_m*100).toFixed(1)} cm · ${roof}</div>` : "";
   const errs = (v.errors || []).map(e => `<div class="val-warn-line" style="color:#B91C1C;">✕ ${e}</div>`).join("");
   const warnings = v.warnings || [];
   const warningLine = w => `<div class="val-warn-line">⚠ ${w}</div>`;
@@ -1769,13 +1790,9 @@ function renderValidationBanner() {
   box.innerHTML = `<span class="val-icon">${ico}</span>
     <div style="min-width:0;">
       <div><b>${title}</b></div>
+      ${state.referenceId?'<div class="val-sub">桌面路线 · 已逐点核对</div>':''}
       <div class="val-sub">${sub}</div>
-      ${flatSummary?`<div class="val-sub" title="${single?'栅格转向统计平滑前的方向变化，未启用路线拟合循环。':'按路线复核静态水平面并重搜。机身 Z 为地图参考高程。'}">${flatSummary}</div>`:""}
-      ${searchFit?.status==="static"?`<div class="val-sub">软代价降低 ${searchFit.relieved_cells} 格 · 经过低凸起 ${searchFit.bump_cells} 格</div>`:""}
-      ${Number.isFinite(searchFit?.level_reference_m)?`<div class="val-sub">沿途点云已复核 · 水平参考面 ${searchFit.level_reference_m.toFixed(3)} m</div>`:""}
-      ${optimization?`<div class="val-sub">${optimization}</div>`:""}
       ${segments ? `<div class="val-sub" title="按水平路程标出地形范围，实机提前停稳切步态，离开后恢复">${segments}</div>` : ""}
-      ${single&&Number.isFinite(s.corridor_m)?`<div class="val-sub" title="按机身高度范围内的点云估算，超过 45 cm 不再细分。实际执行仍以实时感知为准。">路线中心至侧障碍 ${s.corridor_m>=.45?"≥ ":"约 "}${(100*s.corridor_m).toFixed(1)} cm</div>`:""}
       ${clearance}${errs}${warns}
     </div>`;
 }
@@ -1800,6 +1817,7 @@ function renderWaypointTable() {
 }
 
 async function deleteWaypoint(idx) {
+  detachReference();
   state.waypoints.splice(idx, 1);
   let val = null;
   if (state.waypoints.length >= 2) {
@@ -1823,6 +1841,7 @@ function clearRoute() {
 }
 
 async function reverseCurrentRoute() {
+  detachReference();
   if (state.waypoints.length < 2) return showToast("至少需要 2 个航点", true);
   state.waypoints.reverse();
   const r = await apiPost("/api/validate_route", { waypoints: state.waypoints });
@@ -1859,7 +1878,7 @@ function updateExecutionUI() {
   const subrow = document.getElementById("simCtrlSubrow");
   const pfBox = document.getElementById("realPreflightBox");
   let nextCls = "btn-cta";
-  let nextLabel = "▶ 一键启动仿真 (START SIMULATION)";
+  let nextLabel = "启动仿真";
   if (state.runMode === "sim") {
     if (pfBox) pfBox.classList.remove("show");
     const running = !!(state.sim && state.sim.running);
@@ -1868,11 +1887,11 @@ function updateExecutionUI() {
       nextLabel = "⏳ 正在启动仿真...";
     } else if (running) {
       nextCls = "btn-cta running";
-      nextLabel = "↻ 重新启动仿真 (RESTART SIM)";
+      nextLabel = "重新仿真";
       subrow.classList.add("show");
     } else {
       nextCls = "btn-cta";
-      nextLabel = "▶ 一键启动仿真 (START SIMULATION)";
+      nextLabel = "启动仿真";
       subrow.classList.toggle("show", !!(state.sim && state.sim.robot_pose));
     }
   } else {
@@ -1883,8 +1902,8 @@ function updateExecutionUI() {
     } else {
       nextCls = "btn-cta real-mode";
       nextLabel = state.online
-        ? "▶ 开始执行 (下发 /initial_path)"
-        : "▶ 开始执行 (需连接机载 ROS 2)";
+        ? "开始巡检"
+        : "等待连接";
     }
     subrow.classList.remove("show");
     updateRealPreflightUI();
@@ -1896,9 +1915,19 @@ function updateExecutionUI() {
   } else if (btn && btn.textContent !== nextLabel) {
     btn.textContent = nextLabel;
   }
+  const valid=!!state.validation?.passed && state.waypoints.length>=2 && !state.routeDirty;
+  const planning=!!state.planning;
+  btn.disabled=state.execInFlight || planning || !valid || (state.runMode==="real" && !robotAnchor());
+  const plan=document.getElementById("btnPlan");
+  plan.disabled=planning || state.execInFlight || state.pickPending || !!state.referenceId ||
+    (state.runMode==="real" ? !robotAnchor() || !state.pctPoints.length :
+      state.pctPoints.length+(state.virtualStart?1:0)<2);
+  plan.classList.toggle("ready",valid);
+  const planLabel=planning?"规划中…":valid && state.referenceId?"已载入路线":valid?"重新规划":"规划路线";
+  if(plan.textContent!==planLabel)plan.textContent=planLabel;
   const anchorBadge = document.getElementById("anchorStartBadge");
   if (anchorBadge) {
-    const showAnchor = !!robotAnchor();
+    const showAnchor = !!robotAnchor() && !state.referenceId;
     const nextDisp = showAnchor ? "inline-flex" : "none";
     if (anchorBadge.style.display !== nextDisp) anchorBadge.style.display = nextDisp;
   }
@@ -1975,7 +2004,7 @@ function updateRobotLocatePill() {
     if (diverged) {
       setPill(
         "robot-locate-pill show danger",
-        `⚠ 定位发散/越界 (${rp.x.toFixed(1)}, ${rp.y.toFixed(1)}, ${rp.z.toFixed(1)}m) · 点击开启 [设起点/重定位]`,
+        `⚠ 定位发散/越界 (${rp.x.toFixed(1)}, ${rp.y.toFixed(1)}, ${rp.z.toFixed(1)}m) · 点击开启 [<span class="poseText">设置起点</span>]`,
         "reloc",
         ""
       );
@@ -2037,7 +2066,6 @@ async function onRobotLocatePillClick() {
   if (!pill) return;
   if (pill.dataset.action === "reloc") {
     setTool("pose");
-    showToast("请在地图上按住拖拽箭头，指向机器狗实际朝向并松手重新定位", false);
     return;
   }
   if (pill.dataset.action === "jump_floor") {
@@ -2156,10 +2184,7 @@ async function onPrimaryExecute() {
   updateExecutionUI();
   try {
     if(state.pickPending)return;
-    if (state.routeDirty) {
-      const connected = await planSelection();
-      if (!connected) return;
-    }
+    if(state.routeDirty || state.planning)return showToast("请先点击规划路线");
     if(!state.validation?.passed)return showToast("请先生成通过检查的路线",true);
     if (state.runMode === "sim") {
       if (state.waypoints.length < 2) {
@@ -2194,7 +2219,7 @@ async function onPrimaryExecute() {
         return showToast("请用遥控器切至导航模式，确认定位与底盘状态后重新执行。",true);
       }
       const res = await apiPost("/api/publish_path", { waypoints: state.waypoints,
-        control_session:bridge.control_session || "" });
+        control_session:bridge.control_session || "",reference_id:state.referenceId || undefined });
       if (!res || !res.ok) return showToast((res && res.error) || "下发实机失败", true);
       const warnStr = (res.warnings && res.warnings.length) ? ` ⚠ ${res.warnings.join("；")}` : "";
       showToast(`已下发 ${res.published_points} 个航点至 /initial_path (订阅=${res.subscribers})${warnStr}`, !!(res.warnings && res.warnings.length));
@@ -2211,6 +2236,10 @@ async function stopSimulation(reset = false) {
   const res = await apiPost("/api/sim/stop", { reset });
   if (res && res.ok) {
     state.sim = res.sim || {};
+    if(state.runMode==="real") {
+      const key=robotAnchor()?.map(v=>v.toFixed(2)).join(",")||"";
+      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();updateStartGoalText();}
+    }
     updateExecutionUI();
     updateTopbarTelemetry();
     drawMap();
@@ -2799,7 +2828,10 @@ function populateMapSelect(maps, currentName) {
   mapSel.innerHTML = "";
   (maps || []).forEach(m => {
     const opt = document.createElement("option");
-    opt.value = m; opt.textContent = m;
+    opt.value = m;
+    opt.title = m;
+    opt.textContent = m.replace(/^map_(\d{4})(\d{2})(\d{2})_(\d{2})_(\d{2})_(\d{2})(_clean)?\.pcd$/,
+      (_,y,mo,d,h,mi,sec,clean)=>y+"-"+mo+"-"+d+" "+h+":"+mi+":"+sec+(clean?" · 清理版":""));
     mapSel.appendChild(opt);
   });
   if (keepVal && (maps || []).includes(keepVal)) {
@@ -2827,7 +2859,7 @@ async function onMapSelected() {
   const res = await apiPost("/api/load_pcd", { filename: fname });
   if (!res.ok) return showToast(res.error || "加载 PCD 失败", true);
   if (res.available_maps) populateMapSelect(res.available_maps, fname);
-  state.mapId=res.map_id; state.meshData=null; state.floorZ=null; state.patches=null; rvizEngine.cloud=null; rvizEngine.glCloudCount=0; control3D("pctAll").checked=false;
+  state.mapId=res.map_id; state.meshData=null; state.floorZ=null; state.patches=null; rvizEngine.cloud=null; rvizEngine.glCloudCount=0;
   control3D("trackCheck").open=false;
   control3D("trackCheck").hidden=true;
   control3D("trackCheckBody").replaceChildren();
@@ -3563,11 +3595,11 @@ function groundComponent(data) {
 }
 
 // Surface tiles and context walls have separate geometry. Only tiles participate in picking.
-function groundModel(data, voxels, ceiling, all, component=null) {
+function groundModel(data, voxels, ceiling, component=null) {
   const pts=[], cols=[], centers=[], wallPts=[], wallCols=[], columns=new Map();
   const connected=[],pickedZ=[],patches=[],levels=[];
   let visible=0,flat=0;
-  const fitted=!!state.floorZ && !control3D("pctRaw").checked;
+  const fitted=!!state.floorZ;
   let low=Infinity,high=-Infinity;
   const b={x_min:Infinity,x_max:-Infinity,y_min:Infinity,y_max:-Infinity,z_min:Infinity,z_max:-Infinity};
   const key=(i,j)=>i*200001+j;
@@ -3579,7 +3611,7 @@ function groundModel(data, voxels, ceiling, all, component=null) {
     const x=data[i],y=data[i+1],z=fitted?state.floorZ[i/5]:data[i+2];
     const same=component===null || data[i+3]===component;
     if(same){low=Math.min(low,z);high=Math.max(high,z);}
-    if(data[i+2]>ceiling || (!all && !data[i+4])) continue;
+    if(data[i+2]>ceiling || !data[i+4]) continue;
     connected.push(same);
     const level=fitted && state.patches?.[i/5] || 0;
     levels.push(level);
@@ -3678,7 +3710,6 @@ async function showGround(seq,fit) {
     const data=new Float32Array(await res.arrayBuffer());
     if(seq!==modelRequest || res.headers.get("X-Map-ID")!==state.mapId)return;
     state.desktopPlanner=res.headers.get("X-PCT-Desktop")==="1";
-    document.getElementById("pctBaselineLabel").hidden=!state.desktopPlanner;
     const stride=Number(res.headers.get("X-PCT-Fields"));
     state.patches=stride===7?new Uint32Array(data.length/stride):null;
     if(stride===6 || stride===7){
@@ -3690,24 +3721,23 @@ async function showGround(seq,fit) {
       }
       state.meshData=data.subarray(0,state.floorZ.length*5);
     }else{state.meshData=data;state.floorZ=null;}
-    control3D("pctRawLabel").hidden=!state.floorZ;
     state.pickRadius=Number(res.headers.get("X-PCT-Plan-Half-Width"));
     control3D("trackCheck").hidden=res.headers.get("X-PCT-Track")!=="1";
     slider.value=100;
   }
-  const data=state.meshData,all=control3D("pctAll").checked,walls=control3D("pctWalls").checked;
+  const data=state.meshData,walls=control3D("pctWalls").checked;
   if(walls && !state.voxels3d) {
     const result=await apiGet("/api/pointcloud_3d?solid=1");
     if(seq!==modelRequest)return;
     state.voxels3d=result;
   }
   let min=Infinity,max=-Infinity;
-  for(let i=0;i<data.length;i+=5) if(all||data[i+4]) {
+  for(let i=0;i<data.length;i+=5) if(data[i+4]) {
     min=Math.min(min,data[i+2]);max=Math.max(max,data[i+2]);
   }
   const cut=min+(max-min)*Number(slider.value)/100+.00001;
   control3D("pctLevel").textContent=slider.value==="100"?"全高":cut.toFixed(1)+" m";
-  const model=groundModel(data,walls?state.voxels3d:null,cut,all,groundComponent(data));
+  const model=groundModel(data,walls?state.voxels3d:null,cut,groundComponent(data));
   if(!model) throw new Error("当前范围没有可选地面");
   rvizEngine.section={accepts:(x,y,z)=>slider.value==="100"||z<=cut+.17};
   rvizEngine.setPointCloud(model);
@@ -3715,12 +3745,12 @@ async function showGround(seq,fit) {
   const legend=model.fitted && state.patches?
     `青色为水平面（${Math.round(100*model.flat/Math.max(1,model.visible))}%）　绿色保留局部高程　`:
     (model.fitted?"局部拟合　":"原始格高　");
-  hint.textContent=legend+(all?"含未核实表面 · ":"")+(model.component===null ?
+  hint.textContent=legend+(model.component===null ?
     "按原始格高选点　选起点查看连通范围　右键平移　滚轮缩放" :
     "灰色与起点不连通　按原始格高选点");
 }
 
-function groundHit(e, details=null) {
+function groundHit(e, details=null, planeZ=null) {
   const cloud=rvizEngine.cloud;
   if(state.viewMode!=="3d" || !cloud?.pct || control3D("view3DStyle").value!=="pct")return null;
   const rect=rvizCanvas.getBoundingClientRect(),{yaw,pitch,dist,target}=rvizEngine.cam;
@@ -3730,6 +3760,10 @@ function groundHit(e, details=null) {
   const ox=target[0]+dist*c*a,oy=target[1]+dist*c*b,oz=target[2]+dist*s;
   const dx=-c*a-u*b-v*s*a,dy=-c*b+u*a-v*s*b,dz=-s+v*c;
   if (dz>=-1e-5)return null;
+  if(planeZ!==null) {
+    const t=(planeZ-oz)/dz;
+    return t>.2 ? [ox+t*dx,oy+t*dy] : null;
+  }
   let best=Infinity, hit=null, near=null, margin=1.8;
   const arr=cloud.centers;
   for(let i=0;i<arr.length;i+=3) {
@@ -3744,6 +3778,7 @@ function groundHit(e, details=null) {
   }
   const row=hit??near;
   if(row===null)return null;
+  if(details) details.plane=arr[row+2];
   if(details) details.disconnected=cloud.component!==null && !cloud.connected[row/3];
   return [arr[row],arr[row+1],cloud.pickedZ[row/3]].map(v=>Number(v.toFixed(4)));
 }
@@ -3760,7 +3795,8 @@ function paintPins(engine) {
     const w=m[3]*x+m[7]*y+m[11]*z+m[15];
     if(w<=.2)return;
     const pin=document.createElement("span");
-    pin.textContent=i===0?"起":i===pts.length-1?"终":String(i);
+    pin.textContent=i===0 && state.runMode==="real" && !state.waypoints.length && robotAnchor()?"狗":
+      i===0 && (state.runMode==="sim" || robotAnchor() || state.waypoints.length)?"起":i===pts.length-1?"终":String(i);
     pin.style.left=(50+50*(m[0]*x+m[4]*y+m[8]*z+m[12])/w)+"%";
     pin.style.top=(50-50*(m[1]*x+m[5]*y+m[9]*z+m[13])/w)+"%";
     pins.append(pin);
@@ -4291,14 +4327,37 @@ class Rviz3DEngine {
         hover.firstChild.style.left=e.clientX>rect.right-w?-w+"px":"23px";
       }
     });
+    const guide=control3D("poseGuide");
+    const cancelPose=()=>{
+      if(this.dragging==="pose")this.dragging=null;
+      this.poseDrag=null;
+      guide.hidden=true;
+    };
+    window.addEventListener("blur",cancelPose);
+    window.addEventListener("keydown",e=>{if(e.key==="Escape")cancelPose();});
     this.canvas.addEventListener("mousedown", e => {
       hover.style.display="none";
+      if(e.button===0 && state.tool==="pose" && state.runMode==="real" && this.cloud?.pct) {
+        const detail={}, point=groundHit(e,detail);
+        if(!point)return showToast("请在实色地面上按住并拖动");
+        this.dragging="pose";
+        this.poseDrag={x:e.clientX,y:e.clientY,point,plane:detail.plane,map:state.mapId,
+                       from:groundHit(e,null,detail.plane)};
+        return;
+      }
       this.clickStart=[e.clientX,e.clientY];
       this.dragging = e.button === 0 ? "orbit" : "pan";
       this.lastMouse = [e.clientX, e.clientY];
     });
     window.addEventListener("mousemove", e => {
       if (!this.dragging || state.viewMode !== "3d") return;
+      if(this.dragging==="pose"){
+        const {x,y}=this.poseDrag, dx=e.clientX-x,dy=e.clientY-y;
+        guide.hidden=Math.hypot(dx,dy)<8;
+        Object.assign(guide.style,{left:x+"px",top:(y-2)+"px",width:Math.hypot(dx,dy)+"px",
+          transform:"rotate("+Math.atan2(dy,dx)+"rad)"});
+        return;
+      }
       if(this.clickStart && Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4)return;
       this.clickStart=null;
       const dx = e.clientX - this.lastMouse[0];
@@ -4317,18 +4376,30 @@ class Rviz3DEngine {
       this.render();
     });
     window.addEventListener("mouseup", e => {
+      if(this.dragging==="pose"){
+        const {x,y,point,plane,from,map}=this.poseDrag;
+        cancelPose();
+        if(e.button!==0 || e.target!==this.canvas || map!==state.mapId || state.tool!=="pose" ||
+           !state.online || state.runMode!=="real")return;
+        const to=groundHit(e,null,plane);
+        if(!from || !to || Math.hypot(e.clientX-x,e.clientY-y)<8)return showToast("请拖出机器狗朝向");
+        const yaw=Math.atan2(to[1]-from[1],to[0]-from[0]);
+        control3D("initPoseYawDeg").value=String(yaw*180/Math.PI);
+        selectPoint(point,"pose").catch(err=>showToast(err.message,true));
+        return;
+      }
       const click=this.dragging==="orbit" && e.button===0 && this.clickStart && e.target===this.canvas &&
         Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4;
       this.dragging=null;
       if(!click || !this.cloud?.pct)return;
       const p=groundHit(e);
       if(!p)return showToast("请点在实色地面上");
-      if(state.tool==="pose" && state.runMode==="real")return showToast("实机重定位请在平面图拖动设置朝向",true);
       selectPoint(p,state.tool).catch(err=>showToast(err.message,true));
     });
     this.canvas.addEventListener("wheel", e => {
       if (state.viewMode !== "3d") return;
       e.preventDefault();
+      if(this.dragging==="pose")return;
       const old=this.cam.dist;
       this.cam.dist=Math.max(1.8,Math.min(280,old*(e.deltaY>0?1.12:1/1.12)));
       const hit=groundHit(e);
@@ -4375,7 +4446,7 @@ async function focusSelection(pts=state.waypoints.length ? state.waypoints : sta
   if(!state.meshData || !rvizEngine.cloud?.pct)return;
   const data=state.meshData;
   let min=Infinity,max=-Infinity;
-  for(let i=0;i<data.length;i+=5) if(control3D("pctAll").checked||data[i+4]){
+  for(let i=0;i<data.length;i+=5) if(data[i+4]){
     min=Math.min(min,data[i+2]);max=Math.max(max,data[i+2]);
   }
   const lo=[0,1,2].map(k=>Math.min(...pts.map(p=>p[k])));
@@ -4399,7 +4470,6 @@ async function openOfflinePreview() {
   if(coords.length<6 || coords.length>384 || coords.length%3 || !coords.every(Number.isFinite))return;
   state.pctPoints=Array.from({length:coords.length/3},(_,i)=>coords.slice(3*i,3*i+3));
   selectionChanged();
-  await planSelection();
   await focusSelection();
 }
 function reset3DCamera() {
@@ -4532,10 +4602,14 @@ window.addEventListener("mouseup", async () => {
   }
   if (state.poseDragging && state.poseStartWorld) {
     const [sx, sy] = state.poseStartWorld;
+    const [tx,ty] = state.poseDragWorld;
+    const moved=Math.hypot(tx-sx,ty-sy)*state.view.scale>=8;
     state.poseDragging = false;
     state.poseStartWorld = null;
     state.poseDragWorld = null;
     drawMap();
+    if(!moved || state.tool!=="pose")return showToast("请拖出机器狗朝向");
+    control3D("initPoseYawDeg").value=String(Math.atan2(ty-sy,tx-sx)*180/Math.PI);
     await handleCanvasClick(sx, sy);
   }
 });
@@ -4659,6 +4733,10 @@ async function pollLiveTick() {
       }
     }
 
+    if(state.runMode==="real") {
+      const key=robotAnchor()?.map(v=>v.toFixed(2)).join(",")||"";
+      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();updateStartGoalText();}
+    }
     updateExecutionUI();
     updateTopbarTelemetry();
     drawMap();
@@ -4698,7 +4776,7 @@ async function init() {
   setRunMode(state.runMode);
   setTool("waypoint");
 
-  if (st.initial_waypoints && st.initial_waypoints.length >= 2) {
+  if (st.initial_waypoints && st.initial_waypoints.length >= 2 && !location.hash.startsWith("#reference=")) {
     let val = null;
     try {
       const vr = await apiPost("/api/validate_route", { waypoints: st.initial_waypoints });
@@ -4714,6 +4792,8 @@ async function init() {
 
   // 高频轻量闭环轮询 (~12.5 Hz 仿真流 / 在线 ROS 2 实时遥测)
   setInterval(pollLiveTick, 80);
+  if(!state.waypoints.length)renderValidationBanner();
+  await receiveDesktopReference();
 }
 
 window.addEventListener("resize", resizeCanvases);

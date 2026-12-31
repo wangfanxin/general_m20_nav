@@ -543,6 +543,23 @@ def check_pct_report(report, cache, waypoints, body_height):
     report["errors"].append(problem)
 
 
+def reference_digest(cache, waypoints, frame_id):
+    """Identity of an exact ground route. Compare on both machines and again before publishing."""
+    if not cache.desktop or not cache.map_id or not 2 <= len(waypoints) <= 4096:
+        raise ValueError("缺少已核对的地图或完整桌面路线")
+    pts = np.asarray(waypoints, dtype="<f8")
+    if pts.shape != (len(waypoints), 3) or not np.isfinite(pts).all():
+        raise ValueError("桌面路线必须是有限的 XYZ 航点")
+    # JSON.stringify normalizes -0 to 0. Do not round coordinates for transport.
+    pts = pts.copy()
+    pts[pts == 0] = 0.
+    info = ["m20-reference-v1", cache.desktop.digest, cache.map_id, frame_id,
+            cache.height, list(cache.envelope), RES, PLAN_HALF_WIDTH, GUARD_HALF_WIDTH]
+    digest = hashlib.sha256(json.dumps(info, separators=(",", ":")).encode())
+    digest.update(pts.tobytes())
+    return digest.hexdigest()
+
+
 def _repeat_flat_search(cache, points, path, report, body_height, frame_id):
     """Bounded search -> classify -> fit -> search. Keep the last verified pass."""
     pct = cache.pct()
@@ -1833,7 +1850,9 @@ class EditorAppState:
         zones = auto_propose_stairwell_zones(pts, floors, story_heights)
 
         layers = _build_layers_from_floors(pts, floors, story_heights)
-        envelope = DESKTOP if self.ros_bridge is None else machine_envelope()
+        # The desktop shortcut previews the physical robot. The 65 cm
+        # synthetic envelope remains available only to explicit test fixtures.
+        envelope = machine_envelope()
         cache = PlanningCache(pts, read_track(abs_path), self.body_height, envelope)
         if online or os.environ.get("M20_DESKTOP_PLANNER") == "1":
             root = str(Path(SCRIPT_DIR).parents[3])
@@ -2412,7 +2431,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         "profile": "mapping-nav",
                         "online": app_state.ros_bridge is not None,
                         "recorder_enabled": recorder is not None,
-                        "pct_strategy": "wide" if app_state.planning_cache.onboard else "offline",
+                        "pct_strategy": "wide" if app_state.planning_cache.desktop else "offline",
+                        "walking_envelope": app_state.planning_cache.envelope._asdict(),
                         "pcd_path": app_state.pcd_path,
                         "pcd_name": os.path.basename(app_state.pcd_path) if app_state.pcd_path else "",
                         "num_points": int(len(app_state.points)),
@@ -2521,9 +2541,9 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         surfaces = cache.pct().surfaces(float(body["x"]), float(body["y"]), surveyed=True)
                         result = dict(ok=True, map_id=cache.map_id, surfaces=surfaces)
                     else:
-                        result = plan_pct(cache, body["points"], bh, frame,
-                                          baseline=body.get("baseline") is True,
-                                          preference=body.get("preference","wide"))
+                        if body.get("baseline") or body.get("preference","wide") != "wide":
+                            raise ValueError("控制台只支持净距优先的平滑路线")
+                        result = plan_pct(cache, body["points"], bh, frame)
                     if cache is not app_state.planning_cache:
                         raise ValueError("地图已切换，请重新选点")
                     self._send_json(result)
@@ -2533,11 +2553,22 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     with app_state.lock:
                         pts = app_state.points
                         cache = app_state.planning_cache
+                    identity = None
+                    expected = body.get("reference_id")
+                    if body.get("desktop_reference") is True or expected is not None:
+                        if body.get("map_id") != cache.map_id:
+                            raise ValueError("桌面与机载地图不一致，请同步后重新规划")
+                        identity = reference_digest(cache, body["waypoints"], app_state.frame_id)
+                        if expected is not None and expected != identity:
+                            raise ValueError("地图、净空配置或原始航点不一致，已阻止载入。请核对双端配置。")
                     report = validate_waypoints_list(
                         body.get("waypoints", []), frame_id=app_state.frame_id, pcd_points=pts, cache=cache
                     )
                     check_pct_report(report, cache, body["waypoints"], app_state.body_height)
-                    self._send_json({"ok": True, "validation": report})
+                    if cache is not app_state.planning_cache:
+                        raise ValueError("地图已切换，请重新核对路线")
+                    self._send_json({"ok": True, "validation": report,
+                                     "reference_id": identity if report["passed"] else None})
                     return
 
                 if parsed.path == "/api/save_route":
@@ -2640,6 +2671,10 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     wps = [tuple(float(v) for v in p[:3]) for p in body.get("waypoints", [])]
                     if not 2 <= len(wps) <= 4096:
                         raise ValueError("路线需要 2 至 4096 个航点")
+                    if body.get("reference_id") is not None:
+                        if (body.get("map_id") != cache.map_id or
+                                body["reference_id"] != reference_digest(cache, wps, app_state.frame_id)):
+                            raise ValueError("桌面路线或当前配置已变化，请重新载入，未下发")
                     report = validate_waypoints_list(wps, frame_id=app_state.frame_id, pcd_points=cache.points, cache=cache)
                     check_pct_report(report, cache, wps, bh)
                     if not report["passed"]:
@@ -2800,10 +2835,7 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     live_now = app_state.ros_bridge.get_live_state()
                     warn_msg = None
                     if subs == 0:
-                        if live_now.get("odom_alive"):
-                            warn_msg = "Super-LIO 已完成首次初始化并锁定（/initialpose 订阅数=0）。若当前定位偏离，请重启 reloc-start 或带 --init-pose 重启导航。"
-                        else:
-                            warn_msg = "当前无节点订阅 /initialpose（请先启动 reloc-start、nav-dryrun 或 nav-live）。"
+                        warn_msg = "BIEVR 定位节点尚未订阅 /initialpose，请等待定位服务就绪后重试。"
                     self._audit_log(
                         "publish_initialpose",
                         f"pose=({x:.2f},{y:.2f},{z:.2f},yaw={yaw:.2f}) subs={subs} warn={bool(warn_msg)}",

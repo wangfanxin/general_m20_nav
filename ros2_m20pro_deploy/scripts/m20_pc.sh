@@ -58,6 +58,7 @@ print_help() {
   test [--colcon]                            运行全部 Python 单元测试 (加 --colcon 同时跑 C++/Launch 测试)
 
 【2. 控制台网页 (电脑端离线模式，无需 ROS 2)】
+  console [port]                           桌面现场地图和录制控制台
   demo-stairs [port]                       本地 1F–3F 样例，独立于现场目录
   editor [<你的地图.pcd>] [port]             启动离线 Web 控制台 (默认 http://127.0.0.1:8088)
     也支持参数形式: editor --pcd <你的地图.pcd> --port 8088 [--maps-dir D] [--routes-dir D] [--open-browser]
@@ -240,6 +241,10 @@ cmd_editor() {
   [[ ${#extra_args[@]} -gt 0 ]] && cmd+=("${extra_args[@]}")
 
   echo "[PC] Starting offline Web Map Route Editor -> http://127.0.0.1:${port}"
+  local envelope="${XDG_CONFIG_HOME:-$HOME/.config}/m20/walking-envelope.json"
+  if [[ -f "$envelope" && -z "${M20_CLEARANCE_FILE:-}" ]]; then
+    export M20_CLEARANCE_FILE="$envelope"
+  fi
   export M20_DESKTOP_PLANNER="${M20_DESKTOP_PLANNER:-1}"
   export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
   exec "${cmd[@]}"
@@ -662,14 +667,21 @@ case "${SUBCMD}" in
   setup|env-check)  cmd_setup "$@" ;;
   build)            cmd_build "$@" ;;
   test)             cmd_test "$@" ;;
-  demo-stairs)
+  console|demo-stairs)
     example="${REPO_DIR}/data/examples/stairs"
     scratch="${LOCAL_SIM_DIR}/offline-stairs"
+    if [[ "$SUBCMD" == demo-stairs ]]; then
+      scratch="${LOCAL_SIM_DIR}/demo-stairs"
+    fi
     mkdir -p "$scratch/maps"
-    cp -n "$example/"*.pcd "$scratch/maps/"
-    cp -n "$example/"*.yaml "$scratch/"
-    initial="$scratch/maps/BIEVR_stair_new2_204719.pcd"
-    [[ -f "$initial" ]] || initial="$scratch/maps/sim_switchback.pcd"
+    if [[ "$SUBCMD" == demo-stairs ]]; then
+      cp -n "$example/"*.pcd "$scratch/maps/"
+      cp -n "$example/"*.yaml "$scratch/"
+    fi
+    initial=""
+    for candidate in "$scratch/maps/"*.pcd; do
+      if [[ -f "$candidate" ]]; then initial="$candidate"; break; fi
+    done
     export M20_LAST_MAP="$scratch/.last-map"
     if [[ -f "$M20_LAST_MAP" ]]; then
       previous="$(<"$M20_LAST_MAP")"

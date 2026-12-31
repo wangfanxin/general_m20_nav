@@ -67,16 +67,16 @@ ssh -o "ProxyCommand=$proxy" -o ExitOnForwardFailure=yes -N \
 
 ## 2　现在即可离线预览
 
-在 WSL 执行以下命令，Windows 浏览器访问 [离线编辑器](http://127.0.0.1:18088)。不需要连接机器狗。
+在 WSL 执行以下命令，Windows 浏览器访问 [示例编辑器](http://127.0.0.1:18089)。不需要连接机器狗。
 
 ```bash
 cd /mnt/d/m20/general_m20_nav/ros2_m20pro_deploy
-./scripts/m20_pc.sh demo-stairs 18088
+./scripts/m20_pc.sh demo-stairs 18089
 ```
 
-程序把样例复制到 `data/sim_outputs/offline-stairs/`，与现场目录分开。可以用两张地图检查不同功能。
+程序把样例复制到 `data/sim_outputs/demo-stairs/`，与现场目录分开。可以用两张地图检查不同功能。
 
-- 默认打开 `stair_new2_204719.pcd`，取自历史提交 `6f8fedb`。切层查看 3D、高程、楼梯间和入口，跨层选点后点「一键联通多层路径」。旧图部分通道被静态检查拒绝，保留拒绝原因。
+- 选择 `stair_new2_204719.pcd`，切层查看 3D 和高程，跨层选点后点「规划路线」。旧图部分通道被静态检查拒绝，保留拒绝原因。
 - 切换至 `sim_switchback.pcd`，展开「导出/载入 YAML 路线」，选择 `sim_up.yaml` 或 `sim_down.yaml` 后载入。这是 `sim_m20_landing.py` 生成的两层折返楼梯，可对比上下行的 29 个航点和高程剖面。两条样例仅供离线使用。
 
 需要查看现场图时使用 `./scripts/m20_pc.sh editor <地图名.pcd> 18088`。重新启动前用 Ctrl+C 关闭旧进程。
