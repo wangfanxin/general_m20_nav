@@ -14,7 +14,7 @@ Interactive 3D reference-path recorder for SCAN-Planner Mode 3 (`reference_path_
 运行方式 / Usage:
   # 交互式录制 1F -> 楼梯 -> 2F 路线:
   ros2 run scan_planner route_recorder.py \
-    --odom /lio/odom --body-height 0.45 --frame-id world \
+    --odom /lio/odom --body-height 0.50 --frame-id world \
     --output /ws/data/routes/route_1f_2f.yaml
 
   # 一键生成反向路线 (2F -> 1F，供 S5 验收):
@@ -32,6 +32,9 @@ import sys
 import termios
 import tty
 import yaml
+
+
+DEFAULT_BODY_HEIGHT = 0.50
 
 
 def format_float(value):
@@ -62,7 +65,7 @@ def body_pose_to_ground_point(x, y, z, body_height, flat_z=None):
     return (float(x), float(y), gz)
 
 
-def build_reference_path_yaml(waypoints, frame_id="world", publish_delay_sec=0.5, body_height=0.45):
+def build_reference_path_yaml(waypoints, frame_id="world", publish_delay_sec=0.5, body_height=DEFAULT_BODY_HEIGHT):
     """生成 reference_path_publisher.py 可直接加载的参数 YAML 文本。"""
     lines = [
         "# ==============================================================================",
@@ -300,8 +303,8 @@ def main():
         description="Record or reverse a continuous 3D ground-height route YAML for SCAN-Planner Mode 3."
     )
     parser.add_argument("--odom", default="/lio/odom", help="Odometry topic (default: /lio/odom)")
-    parser.add_argument("--body-height", type=float, default=0.45,
-                        help="M20 standing base_link height above ground (m), subtracted ONCE (default: 0.45)")
+    parser.add_argument("--body-height", type=float, default=DEFAULT_BODY_HEIGHT,
+                        help="M20 standing base_link height above ground (m), subtracted ONCE (default: %(default).2f)")
     parser.add_argument("--frame-id", default="world", help="Global frame ID (default: world)")
     parser.add_argument("--publish-delay-sec", type=float, default=0.5)
     parser.add_argument("--auto-dist", type=float, default=0.0,

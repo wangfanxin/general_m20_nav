@@ -129,7 +129,7 @@ def require_idle():
               '已有导航、建图或录包进程，请先在原控制台结束任务。')
 
 
-def begin(name, existing=''):
+def begin(name, existing='', keep_bag=True):
     s = status()
     check(s['available'], '机载 BIEVR 组件不完整。')
     check(s['phase'] not in ACTIVE and not running(), '机上已有任务。')
@@ -140,7 +140,7 @@ def begin(name, existing=''):
     if existing:
         check(existing in s['bags'], '未找到含雷达和 IMU 的完整录包。')
     bag = existing or ('web_' + name + '_' + token)
-    v = dict(id=token, name=name, bag=bag, replay=bool(existing), started=int(time.time()),
+    v = dict(id=token, name=name, bag=bag, replay=bool(existing), keep_bag=keep_bag or bool(existing), started=int(time.time()),
              phase='starting' if not existing else 'rebuilding')
     d = jobdir(v)
     d.mkdir()
@@ -258,6 +258,11 @@ def rebuild(v):
           '建图版本或重力约束不匹配，未发布地图。请检查 mapper_front 和 mapper_graph。')
     publish(src, dst, v['id'])
     warnings = []
+    if not v.get('keep_bag', True) and not v.get('replay'):
+        try:
+            remove_bag(v['bag'])
+        except (OSError, RuntimeError):
+            warnings.append('地图已保存，但原始包未完全清理，请查看文件列表')
     for k, desc in [('window_gaps','时间窗缺口'), ('one_ring_group','仅一组雷达线束的窗口'),
                     ('imu_gaps_gt25ms','IMU 间隔超过 25 ms')]:
         if stats[k]:
@@ -319,6 +324,55 @@ def saved_web_maps():
             yield found[1], name, path
 
 
+def web_bags():
+    for p in BAGS.glob('web_*'):
+        if (not p.is_symlink() and p.is_dir() and
+                re.fullmatch(r'web_[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}_[0-9a-f]{16}', p.name)):
+            files = list(p.iterdir())
+            if (any(f.name == 'metadata.yaml' for f in files) and any(f.suffix == '.db3' for f in files)
+                    and all(f.is_file() and not f.is_symlink() and
+                            (f.name == 'metadata.yaml' or f.suffix == '.db3') for f in files)):
+                yield p, files
+
+
+def remove_bag(name):
+    for path, files in web_bags():
+        if path.name == name:
+            for f in files:
+                f.unlink()
+            path.rmdir()
+            return
+    raise RuntimeError('该包不属于完整的网页录制任务，未清理。')
+
+
+def cleanup(kind, key, sha):
+    check(not running() and read(STATE).get('phase') not in ACTIVE, '录制或建图中不能清理。')
+    require_idle()
+    if kind == 'bag':
+        remove_bag(key)
+    else:
+        check(kind == 'map', '不支持的操作')
+        from start_localizer import digest
+        saved = list(saved_web_maps())
+        match = next(((name, path) for token,name,path in saved if token == key), None)
+        check(match is not None and len(saved)>1, '请至少保留一张已发布地图。')
+        name, src = match
+        dst = MAPS/(name+'.pcd')
+        check(dst.samefile(src) and digest(src) == sha, '地图已变化，请重新同步。')
+        for suffix in ('.localization.json', '.bievr.json'):
+            path = dst.with_suffix(suffix)
+            if path.exists():
+                check(not path.is_symlink() and read(path).get('pcd_sha256' if suffix=='.localization.json'
+                                                           else 'sha256') == sha, '地图附属文件不匹配。')
+        dst.unlink()
+        for suffix in ('.localization.json', '.bievr.json'):
+            dst.with_suffix(suffix).unlink(missing_ok=True)
+        src.unlink()
+        if read(STATE).get('id') == key:
+            store(dict(phase='idle'))
+    return status()
+
+
 def catalog():
     maps = []
     for token, name, path in saved_web_maps():
@@ -331,7 +385,8 @@ def catalog():
             f.seek(0)
             for chunk in iter(lambda: f.read(1024*1024), b''):
                 digest.update(chunk)
-        item = dict(id=token, name=name, points=int(points[1]), sha256=digest.hexdigest())
+        item = dict(id=token, name=name, points=int(points[1]), sha256=digest.hexdigest(),
+                    size=path.stat().st_size, time=int(path.stat().st_mtime))
         marker = MAPS/(name+'.localization.json')
         if marker.is_file() and not marker.is_symlink():
             try:
@@ -342,7 +397,9 @@ def catalog():
             except (OSError, ValueError, TypeError, AttributeError):
                 pass  # This does not change the on-board localization interlock.
         maps.append(item)
-    return dict(maps=maps)
+    return dict(maps=maps, recordings=[
+        dict(name=p.name, size=sum(f.stat().st_size for f in files),time=int(p.stat().st_mtime))
+        for p,files in web_bags()])
 
 
 def main(args):
@@ -373,6 +430,10 @@ def main(args):
             return stop(args[1])
         if args[0]=='start' and len(args)==2:
             return begin(args[1])
+        if args[0]=='start' and len(args)==3 and args[2]=='discard-after-success':
+            return begin(args[1], keep_bag=False)
+        if args[0]=='cleanup' and len(args)==4:
+            return cleanup(*args[1:])
         if args[0]=='rebuild' and len(args)==3:
             return begin(args[1],args[2])
         raise ValueError('未知操作。')

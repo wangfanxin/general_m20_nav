@@ -11,6 +11,19 @@ import pytest
 import m20_cpu as policy
 
 
+def test_diagnostics_current_cpu_and_filtered_logs(tmp_path,monkeypatch):
+    reads=iter([{(12,"bievr_localize",3):10},{(12,"bievr_localize",3):15}])
+    times=iter([20.,20.5])
+    monkeypatch.setattr(policy,'snapshot',lambda:next(reads))
+    monkeypatch.setattr(policy.time,'sleep',lambda s:None)
+    monkeypatch.setattr(policy.time,'monotonic',lambda:next(times))
+    monkeypatch.setattr(policy.os,'sysconf',lambda k:100)
+    (tmp_path/'step1_nav.log').write_text('ddsi_udp_conn_write failed\nGET /api/live\nmap ready\n')
+    d=policy.diagnostics(tmp_path)
+    assert d['processes']==[dict(pid=12,name="bievr_localize",cpu=10)]
+    assert d['logs']=={'step1_nav.log':['map ready']}
+
+
 def test_standard_mask():
     for name in ("start_localizer.py", "bievr_localize"):
         assert policy.ROLES[policy.program(["python3", "/ws/" + name])] == "lio"
@@ -65,3 +78,15 @@ cmd_nav live
 """
     result = subprocess.run(["bash"], input=functions + stubs, capture_output=True, text=True)
     assert result.returncode == 2 and "explicit field map" in result.stderr
+
+
+@pytest.mark.parametrize("mode", ["split", "shared", "off"])
+def test_editor_only_borrows_planner_from_inherited_mask(tmp_path, mode):
+    probe = tmp_path / "map_route_editor.py"
+    probe.write_text("import os\nprint(os.getenv('M20_IDLE_PLAN_CPU', '-'))\n")
+    out = subprocess.check_output(
+        [sys.executable, policy.__file__, sys.executable, str(probe)], text=True,
+        env=dict(os.environ, M20_CPU_PROFILE=mode, M20_IDLE_PLAN_CPU="999"))
+    allowed = os.sched_getaffinity(0)
+    expected = str(sorted(allowed)[-2]) if mode == "split" and len(allowed)>=8 else "-"
+    assert out.splitlines()[-1] == expected

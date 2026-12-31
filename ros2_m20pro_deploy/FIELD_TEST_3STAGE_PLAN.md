@@ -76,7 +76,7 @@ cd /var/opt/robot/data/fyp_nav_ws/SCAN-Planner-Ros2
 ./scripts/m20_gos.sh nav-dryrun \
   --pcd stair_new2_204719.pcd \
   --route stage1_1f_short.yaml \
-  --gait flat --auto-gait true --port 8088
+  --gait basic --auto-gait true --port 8088
 
 # 等待 5 秒让 Super-LIO 完成初始 ICP 重定位，运行规划链路活检
 ./scripts/m20_gos.sh check-plan 6 --require-bspline
@@ -84,23 +84,23 @@ cd /var/opt/robot/data/fyp_nav_ws/SCAN-Planner-Ros2
 - **打开浏览器 `http://10.21.31.104:8088` 核对**：
   1. 顶部 `位姿` 稳定在 `(0.0, 0.0, 0.0)` 附近（静止 10 秒漂移 `< 0.05 m`）；
   2. `check-plan` 显示 `/m20/lidar/points_filtered` 为 `base_link` ~10 Hz、`/planning/bspline` 已规划出轨迹、`/cmd_vel_dryrun` 有正向合理速度输出；
-  3. 顶部显示 `平层巡航`、步态 `agile_flat(0x3002)`。
+  3. 顶部显示 `平层巡航`、步态 `standard_basic(0x1001)`。
 
 ### 1.2 实车定轨迹短距跑（`stage1_1f_short.yaml` → 返程 `_rev`）
 
 > 确认已停 NOS `planner.service`，遥控器已切【导航模式 + RL(17)】，安全员手握遥控器。
 
 ```bash
-# 去程：1F 原点 -> 宽敞大厅 (5.58 m，平地步态 0x3002)
+# 去程：1F 原点 -> 宽敞大厅 (5.58 m，平地步态 0x1001)
 ./scripts/m20_gos.sh nav-live \
   --pcd stair_new2_204719.pcd \
   --route stage1_1f_short.yaml \
-  --gait flat --auto-gait true --port 8088
+  --gait basic --auto-gait true --port 8088
 
-# 观察日志（确认自动切入 0x3002 并正常跟踪）
+# 观察日志（确认自动切入 0x1001 并正常跟踪）
 ./scripts/m20_gos.sh logs step1
 ```
-- **通过标准**：自动切至 `0x3002`、平稳起步无左右抽搐、沿大厅中心走到 `(1.5, -4.5)` 后自动停稳；可在路径中放一个空纸箱复跑验证局部 3D 避障。
+- **通过标准**：自动切至 `0x1001`、平稳起步无左右抽搐、沿大厅中心走到 `(1.5, -4.5)` 后自动停稳；可在路径中放一个空纸箱复跑验证局部 3D 避障。
 - **不重启原地跑返程或新定点**：机器狗停稳后，**无需重启节点**（保持重定位锁定！），直接在网页 `http://10.21.31.104:8088`：
   - **跑返程**：右侧卡片 4 下拉框选 `stage1_1f_short_rev.yaml` → 点 `📂 载入` → 点 `🚀 下发至 Mode 3 执行`；
   - **测试 1F 任意定点跑**：顶部点 `🎯 单点目标` → 在 1F 地图任意空旷处点击目标点 → 确认橙色 2D A* 路径无穿墙 → 点 `🚀 下发至 Mode 3 执行`；
@@ -183,7 +183,7 @@ cd /var/opt/robot/data/fyp_nav_ws/SCAN-Planner-Ros2
 
    ./scripts/m20_gos.sh check-plan 6 --require-bspline
    ```
-2. 确认网页绿色位姿准确且蓝色轨迹正常后，启动实车闭环（全程建议统一 `--gait stair`，避免在楼梯门口停顿切步态；如希望测试“平层 `0x3002` → 进楼梯自动停稳切 `0x3003`”，可改为 `--gait flat`）：
+2. 确认网页绿色位姿准确且蓝色轨迹正常后，启动实车闭环（全程建议统一 `--gait stair`，避免在楼梯门口停顿切步态；如希望测试“平层 `0x1001` → 进楼梯自动停稳切 `0x3003`”，可改为 `--gait basic`）：
    ```bash
    ./scripts/m20_gos.sh nav-live \
      --pcd stair_new2_204719.pcd \

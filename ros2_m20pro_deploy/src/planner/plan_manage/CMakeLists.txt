@@ -96,7 +96,7 @@ install(TARGETS
 
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config rviz web DESTINATION share/${PROJECT_NAME} OPTIONAL)
-install(FILES scripts/m20_floor_preview.py scripts/m20_pct.py DESTINATION lib/${PROJECT_NAME})
+install(FILES scripts/m20_floor_preview.py scripts/m20_pct.py scripts/m20_patrol.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS
   scripts/keypoint_recorder.py
   scripts/reference_path_publisher.py
@@ -125,6 +125,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_cmake_pytest REQUIRED)
   find_package(launch_testing_ament_cmake REQUIRED)
+  ament_add_gtest(test_m20_scan_windows test/test_m20_scan_windows.cpp)
   ament_add_gtest(test_reference_path_utils test/test_reference_path_utils.cpp)
   target_include_directories(test_reference_path_utils PRIVATE include)
   ament_target_dependencies(test_reference_path_utils nav_msgs plan_env)

@@ -35,7 +35,7 @@ if SCRIPT_DIR not in sys.path:
 
 from map_route_editor import load_pcd_points  # noqa: E402
 from stairwell_planner import detect_floors_and_heights, find_active_stairwell_zone
-from m20_pct import Tomogram, gait_zones, machine_envelope  # noqa: E402
+from m20_pct import PLAN_HALF_WIDTH, Tomogram, gait_zones, machine_envelope  # noqa: E402
 
 
 # ==============================================================================
@@ -194,11 +194,20 @@ class PcdEnvironment:
 
     def nearest_ref_point(self, x, y, z_ground, progress_idx):
         """Find nearest point along dense reference polyline within a local progress window."""
-        lo = max(0, progress_idx - 40)
-        hi = min(len(self.ref_dense), progress_idx + 120)
+        # As in M20Route, keep the projection ordered, even when an outbound
+        # and a returning leg occupy exactly the same XY and Z.
+        lo = progress_idx
+        hi = np.searchsorted(self.ref_s, self.ref_s[lo] + .85, side="right")
         window = self.ref_dense[lo:hi]
         d = np.linalg.norm(window - np.array([x, y, z_ground]), axis=1)
         rel = int(np.argmin(d))
+        # A returning sample can be millimetres closer purely due to
+        # resampling phase. Prefer a near tie on the adjacent segment.
+        if self.ref_s[lo+rel] - self.ref_s[lo] > .24:
+            close = np.searchsorted(self.ref_s[lo:hi], self.ref_s[lo]+.24, side="right")
+            first = int(np.argmin(d[:close]))
+            if d[first] <= d[rel] + .05:
+                rel = first
         best_idx = lo + rel
         return best_idx, self.ref_dense[best_idx], float(d[rel])
 
@@ -285,6 +294,7 @@ def run_ros2_mode3_simulation(args, *, initial_yaw=None, observe_pose=None, log_
         "-p", f"fsm.bend_yaw_limit:={max_vyaw}",
         "-p", f"grid_map.frame_id:={frame_id}",
         "-p", f"grid_map.body_height:={body_height}",
+        "-p", f"grid_map.double_cylinder_radius:={PLAN_HALF_WIDTH}",
         "-p", f"grid_map.obstacles_inflation_z_up:={float(args.z_up)}",
         "-p", "grid_map.cloud_is_world:=false",
         "-p", "grid_map.need_extrinsic:=false",

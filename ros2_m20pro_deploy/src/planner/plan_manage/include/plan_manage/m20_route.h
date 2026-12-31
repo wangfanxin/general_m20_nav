@@ -79,6 +79,7 @@ class M20Route
   double settled_since_{-1};
   double last_update_{-1};
   double last_progress_{0}, progress_time_{0};
+  double turn_time_{0}, turn_heading_{0}, best_turn_error_{-1.};
   bool flat_mode_{false};
   double occupied_skip_s_{0};
   double goal_tolerance_{0.12};
@@ -110,12 +111,38 @@ public:
     progress_ = last_progress_ = 0.;
     occupied_skip_s_ = 0.;
     settled_since_ = last_update_ = -1.;
-    progress_time_ = now;
+    progress_time_ = turn_time_ = now;
+    best_turn_error_ = -1.;
   }
 
   double remaining() const { return arc_.back() - progress_; }
   double secondsWithoutProgress(double now) const { return now - progress_time_; }
-  bool stalled(double now) const { return secondsWithoutProgress(now) > 12.; }
+  bool stalled(double now) const { return now - std::max(progress_time_, turn_time_) > 12.; }
+
+  // During an in-place turn the spline clock is frozen. Credit measured
+  // approach to one fixed outgoing heading, never a command, elapsed time,
+  // or a repeated swing. This cannot advance arc length, reach a goal, or
+  // postpone the separate sensor/obstacle checks.
+  void observeTurn(double yaw, double yaw_rate, double speed, double now, bool frozen)
+  {
+    if (!frozen || speed >= .10 || std::abs(yaw_rate) < .12 || !std::isfinite(yaw)
+        || remaining() < .4) return;
+    if (best_turn_error_ < 0.)
+    {
+      const double end = std::min(.85, remaining());
+      const Eigen::Vector2d dir = (at(progress_ + end) - at(progress_ + end - .30)).head<2>();
+      if (dir.norm() < .20) return;
+      turn_heading_ = std::atan2(dir.y(), dir.x());
+      best_turn_error_ = std::abs(std::remainder(turn_heading_ - yaw, 2.*M_PI));
+      return;
+    }
+    const double error = std::abs(std::remainder(turn_heading_ - yaw, 2.*M_PI));
+    if (best_turn_error_ - error >= .20)
+    {
+      best_turn_error_ = error;
+      turn_time_ = now;
+    }
+  }
 
   Point at(double s) const
   {
@@ -153,6 +180,10 @@ public:
       const double s = std::clamp(s_proj,
                                   std::max(progress_, arc_[i]), std::min(limit, arc_[i+1]));
       const double dist = distSq(at(s), pos);
+      // With overlapping legs, a few millimetres of lateral noise can make
+      // the returning projection closer before the robot has turned. Prefer
+      // the first branch for near ties, not a large jump in route distance.
+      if (s - progress_ > .24 && best <= dist + .02*.02) continue;
       if (dist < best) { progress_ = s; best = dist; }
     }
     if (progress_ >= occupied_skip_s_ - 0.05) occupied_skip_s_ = 0.;
@@ -160,6 +191,7 @@ public:
     {
       last_progress_ = progress_;
       progress_time_ = now;
+      best_turn_error_ = -1.;
     }
     const Point err = points_.back() - pos;
     if (now - last_update_ > 0.30 || now < last_update_) settled_since_ = -1.;
@@ -176,6 +208,28 @@ public:
     }
     if (settled_since_ < 0.) settled_since_ = now;
     return now - settled_since_ >= settle_sec;
+  }
+
+  // A retrace can be perfectly collinear. Curvature and lateral deviation
+  // alone then report a straight path even though the tangent flips sign.
+  // Plan the approach to the vertex. Inside the minimum replanning range,
+  // let the outgoing leg determine the next heading.
+  double reversalDistance(double horizon, double min_dist = .25) const
+  {
+    for (size_t i = segment(progress_)+1; i+1 < arc_.size(); ++i)
+    {
+      const double d = arc_[i] - progress_;
+      if (d > horizon) break;
+      if (d <= min_dist) continue;
+      const Point a = points_[i] - at(arc_[i]-.30);
+      const Point b = at(arc_[i]+.30) - points_[i];
+      const double u = a.head<2>().norm(), v = b.head<2>().norm();
+      if (std::min(u,v) < .15 || std::max(std::abs(a.z()), std::abs(b.z())) > .05)
+        continue;
+      if (a.head<2>().dot(b.head<2>()) < std::cos(5.*M_PI/6.) * u*v)
+        return d;
+    }
+    return -1.;
   }
 
   // Shorten the lookahead at landings and bends where a straight chord

@@ -297,7 +297,7 @@ def test_gos_onboard_dds_and_mapping_configs():
     assert s1_real["enable_imu_relay"] is True
     assert s1_real["bridge_rmw"] == "rmw_fastrtps_cpp"
     assert s1_real["topics"]["imu"] == "/m20/imu"
-    assert s1_real["default_gait"] == "flat"
+    assert s1_real["default_gait"] == "basic"
     assert s1_real["auto_set_gait"] is True
     assert s1_real["enable_map_editor"] is True
     assert s1_real["body_height"] == pytest.approx(0.50)
@@ -311,8 +311,8 @@ def test_gos_onboard_dds_and_mapping_configs():
     bridge_cfg = yaml.safe_load(
         open(os.path.join(CONFIG_DIR, "nav_cmd_bridge.yaml"), "r", encoding="utf-8")
     )["twist_to_nav_cmd_bridge"]["ros__parameters"]
-    assert bridge_cfg["default_gait"] == "flat"
-    assert bridge_cfg["target_gait"] == "flat"
+    assert bridge_cfg["default_gait"] == "basic"
+    assert bridge_cfg["target_gait"] == "basic"
     assert bridge_cfg["zone_adaptive_mode"] is True
     assert bridge_cfg["auto_set_gait"] is True
     assert bridge_cfg["max_vx"] == pytest.approx(0.55)
@@ -333,14 +333,16 @@ def test_gos_onboard_dds_and_mapping_configs():
     assert planner_m20_cfg["fsm.thresh_replan"] <= 0.50
     assert planner_m20_cfg["grid_map.sliding_map_size_x"] <= 6.5
     assert planner_m20_cfg["grid_map.p_hit"] >= 0.85
-    assert planner_m20_cfg["grid_map.hit_memory_sec"] == bridge_cfg["side_memory_sec"] == 4.0
+    assert planner_m20_cfg["grid_map.hit_memory_sec"] == 1.0
+    assert bridge_cfg["side_memory_sec"] == 4.0
+    assert bridge_cfg["isolated_hold_sec"] == .8
     assert planner_m20_cfg["grid_map.fading_time_sec"] == 4.0
     speed = math.hypot(bridge_cfg["max_vx"], bridge_cfg["max_vy"])
     reach = math.hypot(.49, .33) + speed * (
         bridge_cfg["reaction_sec"] + bridge_cfg["cloud_timeout_sec"]
         + max(speed / (2 * bridge_cfg["brake_decel"]), bridge_cfg["max_vyaw"] / 2))
     assert planner_m20_cfg["grid_map.fading_keep_radius"] >= reach
-    assert planner_m20_cfg["fsm.collision_replan_sec"] == 2.0
+    assert planner_m20_cfg["fsm.collision_replan_sec"] == 3.2
     assert planner_m20_cfg["fsm.emergency_time"] == 1.0
 
     def logit(key):
@@ -536,6 +538,12 @@ def test_map_editor_offline_http_api_roundtrip(tmp_path):
         assert os.path.isfile(save_resp["rev_path"])
         passed, errs, _, _ = VALIDATOR.validate_route(save_resp["path"], expected_frame="world")
         assert passed, f"Saved route failed validation: {errs}"
+        marked = dict(filename="stops.yaml", waypoints=plan_resp["waypoints"], via=[1], checkpoints=[1])
+        req_save = urllib.request.Request(f"{base}/api/save_route", data=json.dumps(marked).encode(),
+                                          headers={"Content-Type":"application/json"})
+        stored = json.load(urllib.request.urlopen(req_save))
+        reloaded = MAP_EDITOR.parse_route_yaml_text(stored["yaml_text"])
+        assert reloaded["via"] == reloaded["checkpoints"] == [1]
     finally:
         server.shutdown()
         server.server_close()
@@ -944,6 +952,8 @@ def test_bridge_matches_cloud_before_odom_without_skipping_a_control_cycle():
     b = object.__new__(BRIDGE.TwistToNavCmdBridge)
     b.guard = GUARD.CollisionGuard()
     b.pending_cloud = None
+    b.in_stairwell = False
+    b.active_gait = None
     b.get_clock = lambda: ns(now=lambda: ns(nanoseconds=2_100_000_000))
     msg = ns(header=ns(frame_id="base_link", stamp=ns(sec=2,nanosec=0)), width=1,height=1,
              point_step=12,is_bigendian=False,
@@ -1075,8 +1085,8 @@ def test_http_no_bypass_for_imported_path(tmp_path):
     status = dict(guard_reason="", motion_state=17, dryrun=False,usage_mode=1,control_session="current")
     fake = types.SimpleNamespace(
         publish_path=lambda wps, **kw: sent.append(wps) or 1,
-        confirm_profile=lambda wps,zones,bh,session: not status.update(
-            pct_profile_id=MAP_EDITOR.profile_id(wps,zones,bh)),
+        confirm_profile=lambda wps,zones,bh,session,speeds=None: not status.update(
+            pct_profile_id=MAP_EDITOR.profile_id(wps,zones,bh,speeds)),
         get_live_state=lambda: dict(robot_pose=dict(x=0., y=0., z=0.5), odom_alive=True,
                                     bridge_alive=True, planner_subscribers=1, bridge_status=status))
     app = MAP_EDITOR.EditorAppState(maps_dir=str(tmp_path), routes_dir=str(tmp_path))
@@ -1230,6 +1240,55 @@ def test_aos_status_and_manual_takeover_latch():
     assert monitor.reason(101.) == "aos_status_timeout"
 
 
+def test_battery_reports_are_independent_of_authority():
+    m=BRIDGE.ModeMonitor()
+    m._receive(dict(PatrolDevice=dict(Type=1002,Command=5,Items=dict(
+        BatteryStatus=dict(BatteryLevelLeft=81,BatteryLevelRight="76")))),100.)
+    assert m.battery(103.)==(81,76)
+    assert m.battery(109.)==(None,None)
+    assert m.snapshot(100.)[2]==""
+
+
+def test_authenticated_launch_switch_and_radio_loss(tmp_path):
+    import time
+    b=object.__new__(BRIDGE.TwistToNavCmdBridge)
+    b.chassis=BRIDGE.ChassisSwitch(str(tmp_path))
+    b.motion_info_mono=0.
+    b.mode_monitor=BRIDGE.ModeMonitor()
+    b.has_motion_info=True
+    b.motion_state=17
+    b.editor_estop_active=b.soft_estop_active=b.hard_estop_active=False
+    b._is_robot_stationary=lambda:True
+    b.route_session=b.control_session=""
+    b.path_stamp_ns=42
+    cancelled=[]
+    b._cancel_control=lambda stamp:cancelled.append(stamp)
+    try:
+        assert not b._handoff("claim")
+        now=b.motion_info_mono=time.monotonic()
+        b.mode_monitor._update(1,0,now)
+        assert b._control_gate(now)=="localization_only"
+        old=b.mode_monitor.snapshot(now)[2]
+        result=[]
+        def request():
+            result.append(BRIDGE.ChassisSwitch.request(b.chassis.id,"claim",str(tmp_path)))
+        thread=threading.Thread(target=request)
+        thread.start()
+        while thread.is_alive():
+            b.chassis.poll(b._handoff)
+            thread.join(.01)
+        assert result==[True] and b.control_session and b.control_session!=old
+        assert not b._control_gate(time.monotonic())
+        b.mode_monitor._update(0,0,now)
+        b.mode_monitor._update(1,0,now)
+        assert b._control_gate(now)=="localization_only"
+        assert not b.chassis.armed and not b.control_session and cancelled==[42]
+        assert b._handoff("claim") and b._handoff("release")
+        assert b._control_gate(now)=="localization_only" and cancelled==[42,42]
+    finally:
+        b.chassis.close()
+
+
 def test_manual_between_ticks_revokes_velocity_gait_and_delayed_path():
     now = BRIDGE.time.monotonic()
     m = BRIDGE.ModeMonitor()
@@ -1312,6 +1371,16 @@ def test_bridge_requires_fresh_path_spline_and_command_after_stop():
     spline.start_time = stamp(12)
     bridge._bspline_callback(spline)
     assert not bridge.awaiting_spline and not bridge.has_cmd
+    bridge.has_cmd = True
+    bridge.latest_cmd = bridge.current_out = FORWARD
+    stop = ns(start_time=stamp(13), pos_pts=[ns(x=1., y=0., z=0.)]*6, knots=[1], order=3)
+    bridge._bspline_callback(stop)
+    assert bridge.awaiting_spline and not bridge.has_cmd and bridge.current_out == ZERO
+    bridge._bspline_callback(spline)
+    assert bridge.awaiting_spline
+    spline.start_time = stamp(14)
+    bridge._bspline_callback(spline)
+    assert not bridge.awaiting_spline and not bridge.has_cmd
     bridge.estop_wait_new_path = True
     bridge._initial_path_callback(path)
     assert bridge.estop_wait_new_path
@@ -1330,11 +1399,148 @@ def test_previous_route_status_cannot_complete_new_route():
     bridge = object.__new__(MAP_EDITOR.Ros2EditorBridge)
     bridge._lock = threading.Lock()
     bridge._route_stamp = "200"
+    bridge._patrol = None
     bridge._route_status = "PENDING"
     bridge._on_route_status(types.SimpleNamespace(data="100 REACHED"))
     assert bridge._route_status == "PENDING"
     bridge._on_route_status(types.SimpleNamespace(data="200 TRACKING"))
     assert bridge._route_status == "TRACKING"
+
+
+def test_patrol_stops_wait_for_actual_arrival_and_explicit_resume():
+    path = [(i/4,0.,0.) for i in range(13)]
+    via, stops = MAP_EDITOR.route_marks(path, [path[0],path[4],path[8],path[12]], [1])
+    assert (via,stops)==([4,8],[4])
+    p = MAP_EDITOR.Patrol(path,via,stops,(.45,.25),'owner',.5,'map')
+    p.arm('100')
+    p.report("TRACKING",None)
+    p.observe(dict(x=.52,y=0.,z=.5))
+    assert p.index==2 and p.summary()['remaining']==2.48
+    assert p.end==4 and p.details()['pending_stops']==[0]
+    p.report("REACHED",dict(x=.998,y=0,z=.5))
+    with pytest.raises(ValueError):
+        p.resume('100','owner','map')
+    p.feedback(dict(stationary=True,control_session='owner'))
+    assert p.phase=='CHECKPOINT' and p.details()['targets']==[path[8],path[12]]
+    for invalid in [('old','owner','map'),('100','other','map'),('100','owner','changed')]:
+        with pytest.raises(ValueError):
+            p.resume(*invalid)
+    q=p.resume('100','owner','map')
+    assert (q.start,q.end,q.speeds)==(4,12,(.45,.25))
+    q.arm('200')
+    q.report("REACHED",dict(x=2.2,y=0,z=.5))
+    assert q.phase=='GOAL_MISSED'
+    p.feedback(dict(stationary=True,control_session='owner',soft_estop=True))
+    assert p.phase=='CONTROL_LOST'
+
+
+def test_http_patrol_dispatches_one_leg_at_a_time(tmp_path):
+    app = MAP_EDITOR.EditorAppState(maps_dir=str(tmp_path),routes_dir=str(tmp_path))
+    x,y=np.mgrid[-1:3:.06,-1:1:.06]
+    app.points=np.c_[x.ravel(), y.ravel(), np.zeros(x.size)]
+    app.planning_cache=MAP_EDITOR.PlanningCache(app.points)
+    status=dict(guard_reason="",motion_state=17,dryrun=False,usage_mode=1,
+                control_session='token',stationary=True,chassis_claimed=True)
+    pose=dict(x=0.,y=0.,z=.5)
+    sent=[]
+    bridge=object.__new__(MAP_EDITOR.Ros2EditorBridge)
+    app.ros_bridge=bridge
+    bridge._lock=threading.Lock()
+    bridge._patrol=None
+    bridge.get_live_state=lambda:dict(robot_pose=pose, odom_alive=True, bridge_alive=True,
+                                      planner_subscribers=1,bridge_status=status)
+    bridge.confirm_profile=lambda w,z,h,session,speeds: not status.update(
+        pct_profile_id=MAP_EDITOR.profile_id(w,z,h,speeds))
+    def publish(wps,patrol,**kwargs):
+        sent.append(wps)
+        patrol.arm(str(len(sent)))
+        bridge._patrol=patrol
+        return 1
+    bridge.publish_path=publish
+    server=MAP_EDITOR.create_http_server(app,host='127.0.0.1',port=0)
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    def post(action, **kw):
+        url=f'http://127.0.0.1:{server.server_port}/api/'+action
+        data=json.dumps(dict(control_session='token', **kw)).encode()
+        with request.urlopen(request.Request(url,data,{'Content-Type':'application/json'}),timeout=4) as res:
+            return json.load(res)
+    try:
+        path=[(i*.25,0.,0.) for i in range(9)]
+        res=post('publish_path',waypoints=path,via=[4],checkpoints=[4],speeds=[.35,.20])
+        assert res['published_points']==5 and sent==[path[:5]]
+        pose['x']=1.
+        bridge._patrol.report('REACHED',pose)
+        bridge._patrol.feedback(status)
+        assert bridge.patrol_details()['phase']=='CHECKPOINT' and len(sent)==1
+        with pytest.raises(error.HTTPError):
+            post('resume',stamp='old')
+        assert post('resume',stamp='1',speeds=[.55,.40])['ok']
+        assert sent==[path[:5],path[4:]] and bridge._patrol.speeds==(.35,.20)
+        with pytest.raises(error.HTTPError):
+            post('resume',stamp='1')
+        assert len(sent)==2
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_patrol_pause_resume_and_speed_binding():
+    path=[(0.,0.,0.),(.25,0.,0.),(.5,0.,0.),(.75,0.,0.)]
+    patrol=MAP_EDITOR.Patrol(path,[2],[2],(.35,.25),'a',.5,'map')
+    patrol.arm('43')
+    patrol.report('TRACKING',None)
+    patrol.observe(dict(x=.26,y=0,z=.5))
+    patrol.phase='PAUSING'
+    patrol.report('CONTROL_LOST',None)
+    patrol.feedback(dict(stationary=True,control_session='a',paused_stamp='42'))
+    assert patrol.phase=='PAUSING'
+    patrol.feedback(dict(stationary=True,control_session='a',paused_stamp='43'))
+    assert patrol.phase=='PAUSED'
+    leg=patrol.resume('43','a','map')
+    assert leg.start==1 and leg.end==2
+    assert MAP_EDITOR.profile_id(path,[],.5,leg.speeds)!=MAP_EDITOR.profile_id(path,[],.5,(.35,.4))
+    for invalid in ((.8,.2),(.45,.6),(.4,float('nan')),('bad',.25),[.2]):
+        with pytest.raises(ValueError):
+            MAP_EDITOR.cruise_limits(invalid)
+
+
+def test_pause_cancels_only_selected_leg():
+    node=object.__new__(BRIDGE.TwistToNavCmdBridge)
+    node.path_stamp_ns=92
+    node.route_session="token"
+    node.mode_monitor=None
+    node.paused_stamp=""
+    sent=[]
+    node._cancel_control=sent.append
+    node._pause_callback(types.SimpleNamespace(data=91))
+    assert not sent
+    node._pause_callback(types.SimpleNamespace(data=92))
+    assert sent==[92] and node.paused_stamp=="92"
+
+
+def test_sim_checkpoint_requires_continue():
+    import time
+    sim=MAP_EDITOR.ClosedLoopRouteSimulator()
+    def wait_until_stopped():
+        for _ in range(200):
+            state=sim.get_status()
+            if not state['running']:
+                return state
+            time.sleep(.01)
+        pytest.fail('simulation did not stop')
+    try:
+        sim.start([(0.,0.,0.),(.18,0.,0.),(.36,0.,0.)], checkpoints=[1])
+        result=wait_until_stopped()
+        assert result['motion_state']=='CHECKPOINT' and result['progress_s']==.18
+        assert not result['finished'] and result['vx']==0
+        sim.resume()
+        assert wait_until_stopped()['finished']
+        with pytest.raises(ValueError):
+            sim.resume()
+    finally:
+        sim.stop(reset=True)
 
 
 def test_pct_profile_detects_both_directions_and_rejects_vertical_jump():
@@ -1900,3 +2106,285 @@ def test_guard_ceiling_only_with_verified_level_flat_gait():
     g.update_pose(ZERO,0.,(0.,0.,0.,1.),1.2)
     g.observe(np.array([[.65,0.,.11]]),1.2,1.2,0.)
     assert g.check(1.2,FORWARD,ZERO) == "obstacle"
+
+
+def test_settling_waits_for_real_samples_and_restarts_on_stair_exit():
+    gate = BRIDGE.GaitSettling()
+    def see(t, target=0x1001, match=True, stopped=True, height=.565, z=-.05, vz=.01, sample=None):
+        stamp = t if sample is None else sample
+        return gate.step(t, target, match, stopped, stamp, height, stamp, z, vz)
+    assert see(0.) == "gait_settling"
+    for i in range(1,9):
+        assert see(i*.1, sample=0.) == "gait_settling"
+    for i in range(9,14):
+        assert see(i*.1) == "gait_settling"
+    assert see(1.4, vz=-.45) == "gait_settling"
+    for i in range(15,20):
+        assert see(i*.1) == "gait_settling"
+    assert see(2.,height=.52) == "gait_settling"
+    for i in range(21,26):
+        assert see(i*.1, height=.52) == "gait_settling"
+    assert see(2.61, height=.52) == ""
+    assert see(3., stopped=False) == ""
+    assert see(3.1,0x3003,False) == "gait_switching"
+    for i in range(32,40):
+        see(i*.1,0x3003,height=.44)
+    assert gate.ready
+    assert see(4.) == "gait_settling"
+    assert see(11.,height=None) == "gait_timeout"
+
+
+def test_bridge_discards_old_twists_until_stable_and_latches_actual_cloud_loss():
+    b = object.__new__(BRIDGE.TwistToNavCmdBridge)
+    b.__dict__.update(yaml.safe_load(open(os.path.join(CONFIG_DIR,"nav_cmd_bridge.yaml")))["twist_to_nav_cmd_bridge"]["ros__parameters"])
+    ns=types.SimpleNamespace
+    b.get_logger=lambda:ns(info=lambda *a,**k:None,warning=lambda *a,**k:None,error=lambda *a,**k:None)
+    b.clock_guard=ns(fault=False)
+    b.gait_sm=BRIDGE.GaitSwitchStateMachine(b.target_gait)
+    b.settling=BRIDGE.GaitSettling()
+    b.active_gait=0x3002
+    b.motion_state=17
+    b.reported_height=.44
+    b.mode_monitor=None
+    b.guard=BRIDGE.CollisionGuard()
+    b.guard.update_pose((0.,0.,0.),0.)
+    b.dryrun=b.estop_wait_new_path=b.odom_jump_fault=b.awaiting_spline=False
+    b.hard_estop_active=b.soft_estop_active=b.editor_estop_active=False
+    b.in_stairwell=b._was_nonzero_cmd=False
+    b.flat_zone_gait_code=BRIDGE.parse_gait_code(b.flat_zone_gait)
+    b.stairwell_zones=[]
+    b.active_stairwell_zone_id=""
+    b.stair_zone_margin_z=.35
+    b.has_motion_info=b.require_live_odom=True
+    b.latest_odom_xyz=b.measured_vel=(0.,0.,0.)
+    b.odom_vz=b.latest_odom_stamp_lag=b.last_tick_mono=0.
+    b.current_out=(.3,0.,0.)
+    requests=[]
+    b._publish_gait=requests.append
+    def tick(t, cloud=True, cmd=True):
+        b.motion_info_mono=b.latest_odom_mono=t
+        if cloud:
+            b.guard.observe(np.array([[1.6,.0,.0]]),t,t,0.)
+        if cmd:
+            b.latest_cmd=(.35,0.,0.)
+            b.has_cmd=True
+            b.last_cmd_mono=t
+        return b._compute_safe_command(t)
+    assert tick(.1)==(0.,0.,0.) and not requests
+    assert tick(.2)==(0.,0.,0.) and requests==[0x1001]
+    assert b.guard_reason=="gait_switching"
+    b.active_gait=0x1001
+    b.reported_height=.56
+    for i in range(3,9):
+        assert tick(i/10.)==(0.,0.,0.) and b.guard_reason=="gait_settling"
+    assert tick(.91)==(0.,0.,0.) and b.settling.ready
+    assert tick(1.,cmd=False)==(0.,0.,0.)
+    assert tick(1.1)[0]>0.
+    b._was_nonzero_cmd=True
+    assert tick(1.5,cloud=False)==(0.,0.,0.)
+    assert b.estop_wait_new_path and b.odom_fault_reason=="cloud_timeout"
+    assert tick(1.6)==(0.,0.,0.) and b.estop_wait_new_path
+
+
+def test_guard_hit_reports_capture_and_current_body_offset():
+    g = GUARD.CollisionGuard()
+    g.update_pose(ZERO, 0.)
+    g.observe(np.array([[.5, .01, -.34], [.80, .10, -.11]]), 1., 1.05, .05)
+    assert g.check(1.05, (.01, 0., 0.), FORWARD) == "obstacle"
+    assert g.last_hit == dict(x=.8, y=.1, z=-.11, age_s=.05, latest=True, source="measured")
+    g.update_pose((.18, 0., 0.), 0.)
+    g.observe(np.array([[1., .9, 0.]]), 2., 2., 0.)
+    assert g.check(2., FORWARD, ZERO) == "obstacle"
+    assert g.last_hit == dict(x=.62, y=.1, z=-.11, age_s=1., latest=False, source="command")
+    assert g.check(2.4, FORWARD, ZERO) == "cloud_timeout" and g.last_hit is None
+    g.observe(np.array([[1., .9, 0.]]), 5.1, 5.1, 0.)
+    assert not g.check(5.1, FORWARD, ZERO) and g.last_hit is None
+
+
+def test_guard_extra_stair_hit_and_empty_raw():
+    g = GUARD.CollisionGuard()
+    g.update_pose(ZERO, 0.)
+    g.observe(np.array([[3., 0., 0.]]), 1., 1., 0.)
+    g.frames[-1] = (*g.frames[-1][:4], np.array([[.56, .12, -.38]]))
+    assert g.check(1., FORWARD, ZERO, True) == "obstacle"
+    assert g.last_hit["source"] == "stair_gap" and g.last_hit["x"] == .56
+    assert g.check(1., FORWARD, ZERO) == "obstacle"
+    assert g.last_hit["source"] == "command" and g.last_hit["z"] == -.38
+
+
+def test_planning_cpu_keeps_live_control_separate(monkeypatch):
+    monkeypatch.setenv("M20_IDLE_PLAN_CPU", "6")
+    calls = []
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1}, raising=False)
+    monkeypatch.setattr(os, "sched_setaffinity", lambda pid, cpus: calls.append((pid,cpus)), raising=False)
+    b = dict(chassis_claimed=False, waiting_for_route=False, cmd_out=[0.]*3)
+    live = dict(bridge_alive=True, bridge_status=b, patrol=None)
+    app = types.SimpleNamespace(dispatch_lock=threading.Lock(),
+                                ros_bridge=types.SimpleNamespace(get_live_state=lambda: live))
+    cache = types.SimpleNamespace(onboard=True)
+    with pytest.raises(RuntimeError):
+        with MAP_EDITOR.planning_cpu(app, cache):
+            assert app.dispatch_lock.locked()
+            raise RuntimeError("test")
+    assert not app.dispatch_lock.locked() and calls == [(0, {6}), (0, {0, 1})]
+    calls.clear()
+    b.update(chassis_claimed=True, waiting_for_route=True)
+    with MAP_EDITOR.planning_cpu(app, cache):
+        assert calls == [(0, {6})]
+    calls.clear()
+    for phase in ("TRACKING", "PAUSED", "PENDING", "UNCONFIRMED", "CHECKPOINT"):
+        live["patrol"] = dict(phase=phase)
+        with MAP_EDITOR.planning_cpu(app, cache):
+            assert not calls
+    live.update(patrol=None, bridge_alive=False)
+    with MAP_EDITOR.planning_cpu(app, cache):
+        assert not calls
+    live.update(bridge_alive=True)
+    b.update(cmd_out=[.1,0.,0.])
+    with MAP_EDITOR.planning_cpu(app, cache):
+        assert not calls
+    cache.onboard = False
+    with MAP_EDITOR.planning_cpu(app, cache):
+        assert not app.dispatch_lock.locked() and not calls
+
+
+def test_batch_surface_check_matches_scalar_on_overlap_and_gap():
+    t = MAP_EDITOR.Tomogram.__new__(MAP_EDITOR.Tomogram)
+    t.cells = np.array([[x, y, z, 0, label] for y in (-1, 0, 1) for x in range(-10, 501)
+                        for z, label in ((0., 1 if x < 465 else 2), (.24, 3), (2., 4))], dtype='f')
+    t.xyz = t.cells[:, :3].copy()
+    t.xyz[:, :2] *= MAP_EDITOR.RES
+    t.row_y = np.ascontiguousarray(t.cells[:, 1], dtype=np.float64)
+    t.columns = (t.cells[:, 1].astype(np.int64) << 20) + t.cells[:, 0].astype(np.int64)
+
+    def scalar(path):
+        common = None
+        for k, (a, b) in enumerate(zip(path,path[1:]), 1):
+            for x, y, z in np.linspace(a, b, 1 + math.ceil(math.dist(a, b)/.10)):
+                ids, _ = t._near(x, y, .135)
+                labels = set(t.cells[ids[np.abs(t.xyz[ids, 2]-z) <= .16], 4])
+                common = labels if common is None else common & labels
+                if not common:
+                    return f"段 {k} 在 ({x:.2f}, {y:.2f}) 附近缺少连续可通行表面"
+        return ""
+    for z in (0., .12, .24, 2., -.2):
+        path = [[-.5,0.,z], [54.,0.,z], [59.,.1,z]]
+        assert t.supported(path) == scalar(path)
+    path = [[0.,0.,0.], [0.,0.,0.], [0.,.3,0.]]
+    assert t.supported(path) == scalar(path)
+
+
+def _guard_sample(guard, t, points, heads=(False,), synced=True, at=ZERO):
+    guard.update_pose(at, 0., (0., 0., 0., 1.), t if synced else None)
+    guard.observe(np.array(points), t, t, 0., None if heads is None else np.array(heads))
+
+
+@pytest.mark.parametrize("rear", [False, True])
+def test_isolated_return_requires_positive_clearance_and_rearms(rear):
+    g = GUARD.CollisionGuard()
+    sign = -1 if rear else 1
+    velocity = (.55*sign, 0., 0.)
+    hit = [(sign*.72, 0., -.013)]
+    _guard_sample(g, 1., hit, [rear])
+    assert g.check(1., velocity, ZERO) == "obstacle"
+    for i in range(1, 10):
+        t = 1. + .1*i
+        _guard_sample(g, t, [(sign*1.4, 0., -.013)], [rear])
+        assert g.check(t, velocity, ZERO) == ("obstacle" if i < 8 else "")
+    assert g.cleared_count == 1
+    assert g.check(t, velocity, ZERO, stair=True) == "obstacle"
+    _guard_sample(g, 2., hit, [rear])
+    assert g.check(2., velocity, ZERO) == "obstacle"
+    assert g.last_hit["latest"]
+    g.update_pose((1., 0., 0.), 0.)
+    assert not g.frames and not g._head_by_frame and not g._cleared
+
+
+@pytest.mark.parametrize("reason", ["surface", "repeat", "blind", "rear_ray", "no_ring",
+                                    "unsynced", "two_votes", "short_ray", "disabled",
+                                    "unmatched_hit", "outside_beam", "stair_zone"])
+def test_ambiguous_hits_remain_in_guard_memory(reason):
+    g = GUARD.CollisionGuard(isolated_hold=0. if reason == "disabled" else .8)
+    hit = [(.72, 0., -.013)]
+    if reason == "surface":
+        hit.append((.72, .06, -.013))
+    _guard_sample(g, 1., hit, [False]*len(hit), reason != "unmatched_hit")
+    assert g.check(1., FORWARD, ZERO) == "obstacle"
+    if reason == "stair_zone":
+        g.zone_id = "landing"
+    for i in range(1, 14):
+        t = 1. + .1*i
+        heads = None if reason == "no_ring" else [reason == "rear_ray"]
+        point = (1.40, 0., -.013)
+        if reason == "blind" or (reason == "two_votes" and i < 12):
+            point = (1.40, .6, -.013)
+        if reason == "outside_beam":
+            point = (1.40, .1, -.013)
+        if reason == "repeat" and i == 3:
+            point = (.73, .03, -.013)
+        if reason == "short_ray":
+            point = (.79, 0., -.013)
+        _guard_sample(g, t, [point], heads, reason != "unsynced")
+        assert g.check(t, FORWARD, ZERO) == "obstacle"
+    assert g.cleared_count == 0
+
+
+def test_head_ids_only_for_known_xyzirt_layout():
+    ns = types.SimpleNamespace
+    msg = ns(point_step=26, width=3, is_bigendian=False, data=bytearray(78),
+             fields=[ns(name="ring", offset=16, datatype=4, count=1),
+                     ns(name="timestamp", offset=18, datatype=8, count=1)])
+    rings = np.ndarray((3,), "<u2", msg.data, 16, (26,))
+    rings[:] = [0, 95, 96]
+    assert GUARD.scan_heads(msg).tolist() == [False, False, True]
+    rings[-1] = 192
+    assert GUARD.scan_heads(msg) is None
+    msg.point_step = 12
+    assert GUARD.scan_heads(msg) is None
+
+
+def test_late_pose_can_verify_flat_scan_without_delaying_stop_or_refreshing_it():
+    g = GUARD.CollisionGuard()
+    g.update_pose(ZERO, 0., (0., 0., 0., 1.), .90)
+    for i in range(10):
+        t = 1. + .1*i
+        points = np.array([(.72 if i == 0 else 1.4, 0., -.013)])
+        g.observe(points, t, t, 0., np.array([False]))
+        assert not g.cloud_synced
+        if i == 0:
+            assert g.check(t, FORWARD, ZERO) == "obstacle"
+        g.update_pose(ZERO, 0., (0., 0., 0., 1.), t)
+        assert g.cloud_synced and len(g.frames) == i+1
+        assert g.frames[-1][0] == t
+        assert g.check(t, FORWARD, ZERO) == ("obstacle" if i < 8 else "")
+    assert g.cleared_count == 1
+    assert g.health(t+.40) == "cloud_timeout"
+
+
+@pytest.mark.parametrize("gait,stairs,forward,expected", [
+    (BRIDGE.GAIT_STANDARD_BASIC, False, .55, .1),
+    (BRIDGE.GAIT_AGILE_FLAT, False, .15, .1),
+    (BRIDGE.GAIT_STANDARD_BASIC, True, .4, 0.),
+    (BRIDGE.GAIT_AGILE_STAIR, False, .4, 0.),
+    (BRIDGE.GAIT_STANDARD_BASIC, False, 0., 0.),
+    (None, False, .55, 0.),
+])
+def test_moving_corrections_preserve_proportion_only_on_flat(gait, stairs, forward, expected):
+    args = (.50, .22, .55, "lift", .04, forward, gait, stairs)
+    assert BRIDGE.tracking_axis(.1, *args) == expected
+    assert BRIDGE.tracking_axis(-.1, *args) == -expected
+    assert BRIDGE.tracking_axis(.01, *args) == 0.
+    assert BRIDGE.tracking_axis(.23, *args) == (.23 if expected else .50)
+    assert BRIDGE.tracking_axis(.8, *args) == .55
+    assert BRIDGE.tracking_axis(float("nan"), *args) == 0.
+
+
+def test_rear_clearance_accepts_distant_wall_but_never_a_clamped_beam():
+    for distance in (3.5, 5.3):
+        g = GUARD.CollisionGuard()
+        _guard_sample(g, 1., [(-.48, 0., -.013)], [True])
+        spin = (0., 0., .55)
+        assert g.check(1., spin, ZERO) == "obstacle"
+        for i in range(1, 11):
+            _guard_sample(g, 1.+i*.1, [(-distance, 0., -.013)], [True])
+        assert g.check(2., spin, ZERO) == ("" if distance < 5.2 else "obstacle")

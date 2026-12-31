@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+from contextlib import contextmanager
 import shutil
 import struct
 import subprocess
@@ -29,8 +30,9 @@ if SCRIPT_DIR not in sys.path:
 
 from route_recorder import atomic_write, build_reference_path_yaml  # noqa: E402
 from m20_floor_preview import body_preview, floor_preview, read_track  # noqa: E402
+from m20_patrol import Patrol, indices, route_marks  # noqa: E402
 from m20_pct import (DESKTOP, PREFERRED_HEIGHT, RES, Tomogram, gait_zones,  # noqa: E402
-                     GUARD_HALF_WIDTH, PLAN_HALF_WIDTH, machine_envelope, profile_id)
+                     GUARD_HALF_WIDTH, PLAN_HALF_WIDTH, cruise_limits, machine_envelope, profile_id)
 from stairwell_planner import (auto_propose_stairwell_zones, detect_floors_and_heights,
                                find_active_stairwell_zone)  # noqa: E402
 from validate_map import _dtype_char, parse_pcd_header  # noqa: E402
@@ -133,8 +135,9 @@ class PlanningCache:
         self._coverage = None
         self._coverage_lock = threading.Lock()
         self._lock = threading.Lock()
-        # 2 m tiles. Keep a compact contiguous copy so probes never scan the full PCD.
-        xy = np.floor(points[:, :2] / 2.0).astype(np.int64)
+        # Small tiles for the narrow swept segments; preserve every raw point.
+        self.tile_size = .5
+        xy = np.floor(points[:, :2] / self.tile_size).astype(np.int64)
         keys = (xy[:, 0] << 32) | (xy[:, 1] & 0xffffffff)
         order = np.argsort(keys, kind="stable")
         keys = keys[order]
@@ -145,11 +148,13 @@ class PlanningCache:
 
     def nearby(self, x, y, radius):
         tiles = []
-        for i in range(math.floor((x - radius) / 2), math.floor((x + radius) / 2) + 1):
-            for j in range(math.floor((y - radius) / 2), math.floor((y + radius) / 2) + 1):
+        for i in range(math.floor((x - radius) / self.tile_size), math.floor((x + radius) / self.tile_size) + 1):
+            for j in range(math.floor((y - radius) / self.tile_size), math.floor((y + radius) / self.tile_size) + 1):
                 tile = self._tiles.get((i << 32) | (j & 0xffffffff))
                 if tile is not None:
                     tiles.append(tile)
+        if len(tiles)==1:
+            return tiles[0]
         return np.concatenate(tiles) if tiles else self.points[:0]
 
     def pct(self):
@@ -543,7 +548,7 @@ def check_pct_report(report, cache, waypoints, body_height):
     report["errors"].append(problem)
 
 
-def reference_digest(cache, waypoints, frame_id):
+def reference_digest(cache, waypoints, frame_id, via=(), checkpoints=()):
     """Identity of an exact ground route. Compare on both machines and again before publishing."""
     if not cache.desktop or not cache.map_id or not 2 <= len(waypoints) <= 4096:
         raise ValueError("缺少已核对的地图或完整桌面路线")
@@ -557,6 +562,8 @@ def reference_digest(cache, waypoints, frame_id):
             cache.height, list(cache.envelope), RES, PLAN_HALF_WIDTH, GUARD_HALF_WIDTH]
     digest = hashlib.sha256(json.dumps(info, separators=(",", ":")).encode())
     digest.update(pts.tobytes())
+    if via or checkpoints:
+        digest.update(json.dumps([via, checkpoints]).encode())
     return digest.hexdigest()
 
 
@@ -607,8 +614,42 @@ def _repeat_flat_search(cache, points, path, report, body_height, frame_id):
                                      status="accepted" if accepted else reason)
 
 
+@contextmanager
+def planning_cpu(app, cache):
+    """On GOS only, move this idle HTTP worker to the planner CPU until dispatch."""
+    cpu = os.getenv("M20_IDLE_PLAN_CPU", "")
+    if not (cache.onboard and cpu.isdecimal() and app.ros_bridge is not None
+            and hasattr(os, "sched_setaffinity")):
+        yield
+        return
+    if not app.dispatch_lock.acquire(blocking=False):
+        raise ValueError("正在规划或下发巡检，请稍后重试")
+    original = None
+    try:
+        live = app.ros_bridge.get_live_state()
+        b = live.get("bridge_status") or {}
+        phase = (live.get("patrol") or {}).get("phase")
+        idle = (live.get("bridge_alive") and b.get("cmd_out") == [0., 0., 0.]
+                and (b.get("chassis_claimed") is False or b.get("waiting_for_route") is True)
+                and phase in (None, "REACHED", "CONTROL_LOST", "START_MISMATCH",
+                              "GOAL_MISSED", "BLOCKED", "STALLED", "ODOM_LOST"))
+        if idle:
+            try:
+                original = os.sched_getaffinity(0)
+                os.sched_setaffinity(0, {int(cpu)})
+            except (OSError, ValueError, OverflowError):
+                original = None  # Restricted container. Keep the auxiliary CPUs.
+        yield
+    finally:
+        try:
+            if original is not None:
+                os.sched_setaffinity(0, original)
+        finally:
+            app.dispatch_lock.release()
+
+
 def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False,
-             preference="wide"):
+             preference="wide", stop_targets=None):
     start = time.monotonic()
     pct = cache.pct()
     # Offline comparison: one M20 search in both cases. Do not infer
@@ -704,8 +745,28 @@ def plan_pct(cache, points, body_height=.50, frame_id="world", *, baseline=False
                             checked["stats"]["optimizer"] = final["stats"]["optimizer"]
                             fit["level_reference_m"] = level[0][2]
                             path, report = level, checked
+    # Resolve ordered visits before moving ordinary taps. The final pass
+    # preserves indices and Z, including repeated visits to the same XY.
+    via, stops = route_marks(path, points, [] if stop_targets is None else stop_targets)
+    stats = report["stats"]
+    optimizer = stats.get("optimizer", {})
+    if (desktop and field is not None and preference == "wide"
+            and not optimizer.get("unavailable") and not optimizer.get("rejected")):
+        centered = cache.desktop.center(path, via, stops, execution_route_error)
+        optimizer["centered"] = False
+        if centered != path:
+            updated = validate_waypoints_list(centered, frame_id=frame_id,
+                                              pcd_points=cache.points, cache=cache)
+            check_pct_report(updated, cache, centered, body_height)
+            after = updated["stats"]
+            if (updated["passed"] and (not after["near_guard"] or stats["near_guard"])
+                    and [z["kind"] for z in after["terrain"]] == [z["kind"] for z in stats["terrain"]]):
+                optimizer["centered"] = True
+                after["optimizer"] = optimizer
+                path, report = centered, updated
     report["stats"]["flat_search"] = fit
     return dict(ok=True, planner="pct", map_id=cache.map_id, waypoints=path,
+                via=via, checkpoints=stops,
                 com_waypoints=[[x, y, round(z+body_height, 5)] for x, y, z in path],
                 validation=report, planning_ms=round((time.monotonic()-start)*1000))
 
@@ -734,7 +795,7 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
         d2 = dx*dx + dy*dy
         if abs(dz) > 0.12 and abs(dz) > 0.85 * math.sqrt(d2):
             return f"段 {idx} 存在陡升降，请检查踏面与点云高程"
-        radius = GUARD_HALF_WIDTH+RES if stats is not None else .35
+        radius = max(.35, GUARD_HALF_WIDTH+RES) if stats is not None else .35
         local = cache.nearby(a[0] + dx/2, a[1] + dy/2, length/2 + radius)
         x, y, z = (local - np.asarray(a)).T
         t = np.clip((x*dx + y*dy) / max(1e-9, d2), 0, 1)
@@ -783,7 +844,7 @@ def execution_route_error(cache, waypoints, stats=None, guard_segments=None):
                                                   margin_xy=.25+.12, margin_z=.35):
                         return f"段 {idx} 位于楼梯步态区，净空不足"
         support = t[(dist2 <= 0.35**2) & (np.abs(height) <= 0.22)]
-        if not len(support) or np.max(np.diff(np.r_[0., np.sort(support), 1.])) * length > 0.60:
+        if not len(support) or (length > .60 and np.max(np.diff(np.r_[0., np.sort(support), 1.])) * length > .60):
             return f"段 {idx} 地面或踏面支撑不足，请核对地图"
     if stats is not None:
         if closest is not None:
@@ -1075,11 +1136,13 @@ class ClosedLoopRouteSimulator:
                 return slow
         return self._speed_stair
 
-    def start(self, waypoints, stairwell_zones=None, body_height=0.50, speed_flat=0.55, speed_stair=0.40, hz=20.0):
+    def start(self, waypoints, stairwell_zones=None, body_height=0.50, speed_flat=0.55, speed_stair=0.40, hz=20.0,
+              checkpoints=None):
         pts = [(float(p[0]), float(p[1]), float(p[2])) for p in (waypoints or []) if len(p) >= 3]
         if len(pts) < 2:
             raise ValueError("仿真至少需要 2 个有效航点")
 
+        stops = indices(checkpoints or [],len(pts))
         self.stop(reset=False)
 
         cum = [0.0]
@@ -1090,6 +1153,7 @@ class ClosedLoopRouteSimulator:
             self._waypoints = pts
             self._cum_s = cum
             self._total_len = cum[-1]
+            self._stops = deque(cum[i] for i in stops)
             self._zones = list(stairwell_zones or [])
             self._body_height = float(body_height)
             self._speed_flat = max(0.15, min(1.5, float(speed_flat)))
@@ -1125,9 +1189,19 @@ class ClosedLoopRouteSimulator:
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
 
+    def resume(self):
+        with self._lock:
+            if self._running or self._finished or not self._pose or self._estop or self._motion_state not in ("CHECKPOINT","PAUSED"):
+                raise ValueError("当前没有可继续的仿真")
+            self._motion_state = "RESUMING"
+            self._running = True
+            self._stop_evt.clear()
+            self._thread = threading.Thread(target=self._run_loop, daemon=True)
+            self._thread.start()
+
     def _build_lookahead_locked(self, s_cur, lookahead_m=2.6, samples=10):
         out = []
-        s_end = min(self._total_len, s_cur + lookahead_m)
+        s_end = min(self._stops[0] if self._stops else self._total_len, s_cur + lookahead_m)
         if s_end <= s_cur + 1e-3:
             return out
         for k in range(samples + 1):
@@ -1179,7 +1253,7 @@ class ClosedLoopRouteSimulator:
                 base_spd = self._preview_limit()
                 turn_scale = max(0.30, math.cos(min(math.pi * 0.48, abs(yaw_err))))
                 vx = base_spd * turn_scale
-                self._s = min(self._total_len, self._s + vx * dt)
+                self._s = min(self._stops[0] if self._stops else self._total_len, self._s + vx * dt)
 
                 nx, ny, ngz, _, npitch, wp_idx = self._sample_at_s(self._s)
                 t_step += 1
@@ -1210,6 +1284,13 @@ class ClosedLoopRouteSimulator:
                                           "STAIR CLIMB" if npitch >= -0.02 else "STAIR DESCEND")
                 else:
                     self._motion_state = "FLAT CRUISE"
+
+                if self._stops and self._s >= self._stops[0]:
+                    self._stops.popleft()
+                    self._running = False
+                    self._vx = self._vy = self._vyaw = 0.0
+                    self._motion_state = "CHECKPOINT"
+                    break
 
                 if self._s >= self._total_len - 1e-3:
                     self._finished = True
@@ -1268,8 +1349,8 @@ class ClosedLoopRouteSimulator:
                 "motion_state": self._motion_state,
                 "in_stairwell": self._in_stairwell,
                 "active_stairwell_zone": dict(self._active_zone) if self._active_zone else None,
-                "gait_code": "0x3003" if self._in_stairwell else "0x3002",
-                "gait_name": "0x3003 (楼梯敏捷)" if self._in_stairwell else "0x3002 (平地敏捷)",
+                "gait_code": "0x3003" if self._in_stairwell else "0x1001",
+                "gait_name": "0x3003 (楼梯敏捷)" if self._in_stairwell else "0x1001 (基础平地)",
                 "vx": self._vx,
                 "vy": self._vy,
                 "vyaw": self._vyaw,
@@ -1311,6 +1392,8 @@ def parse_route_yaml_text(yaml_text):
         "frame_id": str(params.get("frame_id", "world")),
         "publish_delay_sec": float(params.get("publish_delay_sec", 0.5)),
         "waypoints": pts,
+        "via": indices(params.get("m20_via", []), len(pts)),
+        "checkpoints": indices(params.get("m20_checkpoints", []), len(pts)),
     }
 
 
@@ -1366,7 +1449,7 @@ class Ros2EditorBridge:
         from rclpy.node import Node
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
         from sensor_msgs.msg import PointCloud2
-        from std_msgs.msg import Bool, String
+        from std_msgs.msg import Bool, Int64, String
 
         try:
             from scan_planner_msgs.msg import Bspline
@@ -1389,6 +1472,8 @@ class Ros2EditorBridge:
         self._odom_history = deque(maxlen=60)
         self._route_stamp = None
         self._route_status = ""
+        self._patrol = None
+        self._Int64 = Int64
         self._latest_bridge_status = None
         self._latest_bridge_mono = 0.0
         self._latest_bspline_pts = []
@@ -1409,6 +1494,7 @@ class Ros2EditorBridge:
         rel_qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
 
         self._path_pub = self._node.create_publisher(Path, initial_path_topic, path_qos)
+        self._pause_pub = self._node.create_publisher(Int64, "/m20/pause_route", rel_qos)
         self._profile_pub = self._node.create_publisher(String, profile_topic, rel_qos)
         self._initpose_pub = self._node.create_publisher(
             PoseWithCovarianceStamped, initial_pose_topic, rel_qos
@@ -1489,12 +1575,17 @@ class Ros2EditorBridge:
             self._latest_odom_stamp_lag = stamp_lag
             if not self._odom_history or (now_m - self._odom_history[-1][0]) >= 0.10:
                 self._odom_history.append((now_m, float(p.x), float(p.y), float(p.z)))
+                if self._patrol:
+                    self._patrol.observe(self._latest_odom)
 
     def _on_route_status(self, msg):
         stamp, _, state = msg.data.partition(" ")
         with self._lock:
             if stamp == self._route_stamp:
                 self._route_status = state
+                if self._patrol:
+                    pose = self._latest_odom if time.monotonic()-self._latest_odom_mono < .4 else None
+                    self._patrol.report(state, pose)
 
     def _on_bridge_status(self, msg):
         try:
@@ -1504,6 +1595,8 @@ class Ros2EditorBridge:
         with self._lock:
             self._latest_bridge_status = parsed
             self._latest_bridge_mono = time.monotonic()
+            if self._patrol:
+                self._patrol.feedback(parsed)
 
     def _on_bspline(self, msg):
         pts = [[round(float(p.x), 3), round(float(p.y), 3), round(float(p.z), 3)] for p in msg.pos_pts]
@@ -1591,6 +1684,7 @@ class Ros2EditorBridge:
                 "odom_stamp_lag_sec": self._latest_odom_stamp_lag,
                 "bridge_status": self._latest_bridge_status,
                 "route_status": self._route_status,
+                "patrol": self._patrol.summary() if self._patrol else None,
                 "bridge_age_sec": status_age,
                 "bridge_alive": status_age is not None and status_age < 1.25,
                 "bspline_pts": bsp,
@@ -1609,7 +1703,25 @@ class Ros2EditorBridge:
             self._latest_bspline_pts = []
             self._latest_bspline_mono = 0.0
 
-    def publish_path(self, waypoints, frame_id=None):
+    def patrol_details(self):
+        with self._lock:
+            return self._patrol.details() if self._patrol else None
+
+    def pause(self, stamp):
+        with self._lock:
+            if (not self._patrol or self._patrol.stamp != stamp or
+                    self._patrol.phase not in ("TRACKING","REOBSERVING","PAUSING","UNCONFIRMED","PENDING")):
+                raise ValueError("巡检已结束或发生变化")
+            self._patrol.phase = "PAUSING"
+            self._pause_pub.publish(self._Int64(data=int(stamp)))
+
+    def resume(self, stamp, session, map_id):
+        with self._lock:
+            if not self._patrol:
+                raise ValueError("没有待继续的巡检")
+            return self._patrol.resume(stamp, session, map_id)
+
+    def publish_path(self, waypoints, frame_id=None, patrol=None, resume_stamp=None):
         msg = self._Path()
         msg.header.frame_id = frame_id or self.frame_id
         msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -1622,8 +1734,15 @@ class Ros2EditorBridge:
             pose.pose.orientation.w = 1.0
             msg.poses.append(pose)
         with self._lock:
+            if resume_stamp:
+                self._patrol.resume(resume_stamp, patrol.session, patrol.map_id)
+            elif self._patrol and self._patrol.phase in ("PENDING","TRACKING","REOBSERVING","SETTLING","PAUSING"):
+                raise ValueError("已有巡检在执行，请先暂停")
             self._route_stamp = str(msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec)
             self._route_status = "PENDING"
+            self._patrol = patrol
+            if patrol:
+                patrol.arm(self._route_stamp)
         self._path_pub.publish(msg)
         return self._planner_count()
 
@@ -1649,18 +1768,20 @@ class Ros2EditorBridge:
         self._estop_pub.publish(msg)
         return int(self._estop_pub.get_subscription_count())
 
-    def confirm_profile(self, waypoints, zones, body_height, control_session=""):
+    def confirm_profile(self, waypoints, zones, body_height, control_session="", speeds=None):
         # Preflight has no effect on the active path. Only /initial_path commits a profile.
-        expected = profile_id(waypoints, zones, body_height)
+        expected = profile_id(waypoints, zones, body_height, speeds)
+        request = str(time.monotonic_ns())
         msg = self._String()
         msg.data = json.dumps({"frame_id": self.frame_id, "points": waypoints,
-                               "control_session": control_session})
+                               "control_session": control_session, "speeds": speeds, "request": request})
         self._profile_pub.publish(msg)
         deadline = time.monotonic()+1.8
         while time.monotonic() < deadline:
             live = self.get_live_state()
             status = live.get("bridge_status") or {}
             if (live.get("bridge_alive") and status.get("pct_profile_id") == expected
+                    and status.get("profile_request") == request
                     and (not control_session or status.get("control_session")==control_session)):
                 return True
             time.sleep(.04)
@@ -1697,6 +1818,7 @@ class EditorAppState:
         ros_bridge=None,
     ):
         self.lock = threading.Lock()
+        self.dispatch_lock = threading.Lock()
         self.body_height = float(body_height)
         self.frame_id = frame_id
         self.ros_bridge = ros_bridge
@@ -2039,6 +2161,16 @@ def _check_pose_drift(live):
     return False, ""
 
 
+def _pose_status(live, points, bounds):
+    # /api/state is also used when restarting localization. Reuse only a
+    # fresh, valid estimate from the same map, just as in the live editor.
+    diverged, bounds_msg = (_check_pose_bounds(live.get("robot_pose"), points, bounds)
+                            if live.get("odom_alive") else (False, ""))
+    drifting, drift_msg = _check_pose_drift(live) if not diverged else (False, "")
+    return dict(live, pose_diverged=diverged, pose_bounds_msg=bounds_msg,
+                odom_drifting=drifting, odom_drift_msg=drift_msg)
+
+
 def _check_route_start_proximity(rp, wps, body_height, max_dz_m=1.2, max_dist_m=3.0):
     """校验起点，在线执行调用方传入 0.35 m 高差和 0.60 m 三维距离。"""
     if rp is None or not wps:
@@ -2209,6 +2341,11 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                 self._send_json({"ok": True, "sim": app_state.simulator.get_status(points=pts)})
                 return
 
+            if parsed.path == "/api/patrol":
+                detail = app_state.ros_bridge.patrol_details() if app_state.ros_bridge else None
+                self._send_json({"ok": True, "patrol": detail})
+                return
+
             if parsed.path == "/api/live":
                 live = (
                     app_state.ros_bridge.get_live_state()
@@ -2231,13 +2368,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     zones = list(app_state.stairwell_zones)
                     bh = app_state.body_height
                 rp = live.get("robot_pose")
-                pose_diverged, pose_bounds_msg = _check_pose_bounds(rp, pts, bounds) if live.get("odom_alive") else (False, "")
-                odom_drifting, odom_drift_msg = _check_pose_drift(live) if (live.get("odom_alive") and not pose_diverged) else (False, "")
-                live_enriched = dict(live)
-                live_enriched["pose_diverged"] = pose_diverged
-                live_enriched["pose_bounds_msg"] = pose_bounds_msg
-                live_enriched["odom_drifting"] = odom_drifting
-                live_enriched["odom_drift_msg"] = odom_drift_msg
+                live_enriched = _pose_status(live, pts, bounds)
+                pose_diverged = live_enriched["pose_diverged"]
                 status = live.get("bridge_status") or {}
                 live_enriched["in_stairwell"] = bool(status.get("in_stairwell")) and not pose_diverged
                 live_enriched["active_stairwell_zone"] = (dict(id=status.get("active_stairwell_zone_id"),
@@ -2420,8 +2552,7 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     }
                 )
                 with app_state.lock:
-                    rp = live.get("robot_pose")
-                    live_enriched = dict(live)
+                    live_enriched = _pose_status(live, app_state.points, app_state.planning_cache.bounds)
                     status = live.get("bridge_status") or {}
                     live_enriched["in_stairwell"] = bool(status.get("in_stairwell"))
                     live_enriched["active_stairwell_zone"] = (dict(id=status.get("active_stairwell_zone_id"),
@@ -2471,6 +2602,184 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                 return
 
             self._send_json({"error": f"Not found: {parsed.path}"}, HTTPStatus.NOT_FOUND)
+
+        def _dispatch(self, body, resume):
+            if app_state.ros_bridge is None:
+                self._audit_log("publish_path", "blocked=offline")
+                self._send_json(
+                    {"ok": False, "error": "当前为离线模式，无法直接向 ROS 2 下发；请先保存 YAML 后传至 GOS"},
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+            cache = app_state.planning_cache
+            bh = app_state.body_height
+            session = body.get("control_session", "")
+            if resume:
+                mission = app_state.ros_bridge.resume(body.get("stamp"), session, cache.map_id)
+            else:
+                path = [tuple(float(v) for v in p[:3]) for p in body.get("waypoints", [])]
+                if not 2 <= len(path) <= 4096:
+                    raise ValueError("路线需要 2 至 4096 个航点")
+                mission = Patrol(path, body.get("via", []), body.get("checkpoints", []),
+                                 cruise_limits(body.get("speeds")), session, bh, cache.map_id)
+                if body.get("reference_id") is not None:
+                    if (body.get("map_id") != cache.map_id or body["reference_id"] !=
+                            reference_digest(cache, path, app_state.frame_id, mission.via, mission.stops)):
+                        raise ValueError("桌面路线或当前配置已变化，请重新载入，未下发")
+                if mission.stops:
+                    full = validate_waypoints_list(path, frame_id=app_state.frame_id, pcd_points=cache.points, cache=cache)
+                    check_pct_report(full, cache, path, bh)
+                    if not full["passed"]:
+                        raise ValueError(" / ".join(full["errors"]))
+            wps = list(mission.path[mission.start:mission.end+1])
+            report = validate_waypoints_list(wps, frame_id=app_state.frame_id, pcd_points=cache.points, cache=cache)
+            check_pct_report(report, cache, wps, bh)
+            if not report["passed"]:
+                self._audit_log("publish_path", f"blocked=validation_failed errors={report['errors']}")
+                self._send_json({"ok": False, "error": " / ".join(report["errors"]), "validation": report},
+                                HTTPStatus.BAD_REQUEST)
+                return
+            zones = gait_zones(wps, bh, cache.pct())
+            before = app_state.ros_bridge.get_live_state().get("bridge_status") or {}
+            if before.get("chassis_claimed") is False and not before.get("dryrun"):
+                raise ValueError("仅定位中，请在顶部接管底盘后再开始巡检。")
+            if before.get("dryrun") is not True and (
+                    before.get("usage_mode") != 1 or not session or
+                    session != before.get("control_session")):
+                raise ValueError("未确认当前导航模式，或遥控器已接管。请核对模式与定位，重新下发。")
+            speeds = mission.speeds
+            if not app_state.ros_bridge.confirm_profile(wps, zones, bh, session, speeds):
+                raise ValueError("底盘未确认当前路径的 PCT 步态区间，请检查桥接版本和通信")
+            # Re-read live telemetry after CPU work and profile acknowledgement.
+            live_now = app_state.ros_bridge.get_live_state()
+            bs_now = live_now.get("bridge_status") or {}
+            if (bs_now.get("dryrun") is not before.get("dryrun") or
+                    (bs_now.get("dryrun") is not True and
+                     (bs_now.get("usage_mode") != 1 or bs_now.get("control_session") != session))):
+                raise ValueError("控制权已变化，本次下发已取消。")
+            if not live_now.get("planner_subscribers"):
+                self._send_json({"ok": False, "error": "scan_planner_node 未订阅 /initial_path"},
+                                HTTPStatus.BAD_REQUEST)
+                return
+            if (not live_now.get("odom_alive") or not live_now.get("robot_pose")
+                    or not live_now.get("bridge_alive") or bs_now.get("guard_reason") != ""
+                    or (not bs_now.get("dryrun") and bs_now.get("motion_state") != 17)):
+                self._send_json({"ok": False, "error": "请先检查定位、桥接及速度保护状态 "
+                                 + str(bs_now.get("guard_reason", "请更新 GOS 并全量编译") or "")}, HTTPStatus.BAD_REQUEST)
+                return
+            if (live_now.get("editor_estop") or bs_now.get("editor_estop")
+                    or bs_now.get("hard_estop") or bs_now.get("soft_estop")):
+                self._audit_log("publish_path", "blocked=estop_active")
+                self._send_json(
+                    {"ok": False, "error": "当前处于 E-STOP 急停锁定状态，请先核实安全并解除急停后再下发路线"},
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+            rp = live_now["robot_pose"]
+            anchor = (rp["x"], rp["y"], rp["z"] - bh)
+            if math.dist(anchor, wps[0]) > .05:
+                connection = [anchor, wps[0]]
+                issue = execution_route_error(cache, connection) or cache.pct().supported(connection)
+                if issue or math.dist(anchor[:2], wps[0][:2]) > .60 or abs(anchor[2]-wps[0][2]) > .35:
+                    raise ValueError(issue or "起点与当前位置不符，请重新规划")
+            start_dist_m = None
+            rp = live_now.get("robot_pose")
+            if rp is not None and live_now.get("odom_alive"):
+                rx, ry, rz = float(rp.get("x", 0.0)), float(rp.get("y", 0.0)), float(rp.get("z", 0.0))
+                out_of_bounds = (
+                    not (math.isfinite(rx) and math.isfinite(ry) and math.isfinite(rz))
+                    or max(abs(rx), abs(ry), abs(rz)) > 500.0
+                )
+                if not out_of_bounds and len(cache.points) > 0:
+                    pmin, pmax = cache.bounds
+                    out_of_bounds = (
+                        rx < float(pmin[0]) - 10.0 or rx > float(pmax[0]) + 10.0
+                        or ry < float(pmin[1]) - 10.0 or ry > float(pmax[1]) + 10.0
+                        or rz < float(pmin[2]) - 5.0 or rz > float(pmax[2]) + 5.0
+                    )
+                if out_of_bounds:
+                    self._audit_log("publish_path", f"blocked=pose_out_of_bounds pose=({rx:.2f},{ry:.2f},{rz:.2f})")
+                    self._send_json(
+                        {
+                            "ok": False,
+                            "error": (
+                                f"安全拦截：当前 /lio/odom 位姿 ({rx:.2f}, {ry:.2f}, {rz:.2f}m) 已严重越界或发散，"
+                                "禁止下发实机路线！请确认机器狗在对应先验地图现场并重启重定位。"
+                            ),
+                        },
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                drifting_now, drift_msg_now = _check_pose_drift(live_now)
+                if drifting_now:
+                    self._audit_log(
+                        "publish_path",
+                        f"blocked=odom_drifting speed={live_now.get('odom_speed_mps')} drift1s={live_now.get('odom_drift_1s_m')}",
+                    )
+                    self._send_json(
+                        {
+                            "ok": False,
+                            "error": f"安全拦截：{drift_msg_now}",
+                        },
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+            start_dz_m = None
+            if rp is not None and wps:
+                blocked_prox, prox_msg, start_dist_m, start_dz_m = _check_route_start_proximity(
+                    rp, wps, bh, max_dz_m=0.35, max_dist_m=0.60
+                )
+                if blocked_prox and live_now.get("odom_alive"):
+                    self._audit_log(
+                        "publish_path",
+                        f"blocked=start_proximity dist={start_dist_m}m dz={start_dz_m}m wp0={tuple(round(v, 2) for v in wps[0])}",
+                    )
+                    self._send_json({"ok": False, "error": prox_msg}, HTTPStatus.BAD_REQUEST)
+                    return
+            with app_state.lock:
+                if cache is not app_state.planning_cache:
+                    raise ValueError("地图已变化，请重新规划")
+                if bs_now.get("pct_profile_id") != profile_id(wps, zones, bh, speeds):
+                    raise ValueError("步态确认已过期，请重试")
+                subs = app_state.ros_bridge.publish_path(wps, frame_id=app_state.frame_id, patrol=mission,
+                                                        resume_stamp=body.get("stamp") if resume else None)
+            warnings_exec = []
+            if subs == 0:
+                warnings_exec.append("scan_planner_node 未订阅 /initial_path（请确认已启动 nav-dryrun 或 nav-live）")
+            if not live_now.get("odom_alive"):
+                warnings_exec.append("当前无活跃 /lio/odom，规划器在重定位收敛前会忽略本次路径")
+            if start_dz_m is not None and start_dz_m > 0.45:
+                warnings_exec.append(
+                    f"首航点地面高程 ({wps[0][2]:.2f}m) 与机器狗当前地面 ({rp['z'] - bh:.2f}m) 相差 {start_dz_m:.2f}m，请重新规划"
+                )
+            elif start_dist_m is not None and start_dist_m > 1.5:
+                warnings_exec.append(
+                    f"机器狗当前位姿距路线起点 {start_dist_m:.2f}m，请核对起点是否与当前位置一致（若开始新路线请先点「全部清空」再选新点）"
+                )
+            if bs_now.get("dryrun") is True:
+                warnings_exec.append("底盘桥接当前处于 DRYRUN 空跑模式（仅发 /cmd_vel_dryrun，狗不会实体移动）")
+            self._audit_log(
+                "publish_path",
+                f"ok=True pts={len(wps)} subs={subs} start_dist={start_dist_m}m dz={start_dz_m}m "
+                f"wp0={tuple(round(v, 2) for v in wps[0]) if wps else None} "
+                f"wpN={tuple(round(v, 2) for v in wps[-1]) if wps else None} "
+                f"warnings={len(warnings_exec)}",
+            )
+            self._send_json(
+                {
+                    "ok": True,
+                    "published_points": len(wps),
+                    "subscribers": subs,
+                    "gait_sections": len(zones),
+                    "odom_alive": bool(live_now.get("odom_alive")),
+                    "start_dist_m": start_dist_m,
+                    "bridge_dryrun": bs_now.get("dryrun"),
+                    "warnings": warnings_exec,
+                    "validation": report,
+                }
+            )
+            return
+
 
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
@@ -2545,7 +2854,9 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     else:
                         if body.get("baseline") or body.get("preference","wide") != "wide":
                             raise ValueError("控制台只支持净距优先的平滑路线")
-                        result = plan_pct(cache, body["points"], bh, frame)
+                        with planning_cpu(app_state, cache):
+                            result = plan_pct(cache, body["points"], bh, frame,
+                                              stop_targets=body.get("stop_targets", []))
                     if cache is not app_state.planning_cache:
                         raise ValueError("地图已切换，请重新选点")
                     self._send_json(result)
@@ -2560,7 +2871,8 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     if body.get("desktop_reference") is True or expected is not None:
                         if body.get("map_id") != cache.map_id:
                             raise ValueError("桌面与机载地图不一致，请同步后重新规划")
-                        identity = reference_digest(cache, body["waypoints"], app_state.frame_id)
+                        identity = reference_digest(cache, body["waypoints"], app_state.frame_id,
+                                                    body.get("via", []), body.get("checkpoints", []))
                         if expected is not None and expected != identity:
                             raise ValueError("地图、净空配置或原始航点不一致，已阻止载入。请核对双端配置。")
                     report = validate_waypoints_list(
@@ -2584,6 +2896,17 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     yaml_text = build_reference_path_yaml(
                         waypoints, frame_id=app_state.frame_id, body_height=app_state.body_height
                     )
+                    via = indices(body.get("via", []), len(waypoints))
+                    stops = indices(body.get("checkpoints", []), len(waypoints))
+                    if not set(stops).issubset(via):
+                        raise ValueError("停车点必须是已选途经点")
+                    if via:
+                        doc = yaml.safe_load(yaml_text)
+                        params = doc["reference_path_publisher"]["ros__parameters"]
+                        params["m20_via"] = via
+                        if stops:
+                            params["m20_checkpoints"] = stops
+                        yaml_text = yaml.safe_dump(doc, sort_keys=False)
                     atomic_write(out_path, yaml_text)
 
                     rev_path = ""
@@ -2660,166 +2983,20 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                     self._send_json({"ok": True, **info, "available_maps": app_state.list_available_maps()})
                     return
 
-                if parsed.path == "/api/publish_path":
+                if parsed.path == "/api/pause":
                     if app_state.ros_bridge is None:
-                        self._audit_log("publish_path", "blocked=offline")
-                        self._send_json(
-                            {"ok": False, "error": "当前为离线模式，无法直接向 ROS 2 下发；请先保存 YAML 后传至 GOS"},
-                            HTTPStatus.BAD_REQUEST,
-                        )
-                        return
-                    cache = app_state.planning_cache
-                    bh = app_state.body_height
-                    wps = [tuple(float(v) for v in p[:3]) for p in body.get("waypoints", [])]
-                    if not 2 <= len(wps) <= 4096:
-                        raise ValueError("路线需要 2 至 4096 个航点")
-                    if body.get("reference_id") is not None:
-                        if (body.get("map_id") != cache.map_id or
-                                body["reference_id"] != reference_digest(cache, wps, app_state.frame_id)):
-                            raise ValueError("桌面路线或当前配置已变化，请重新载入，未下发")
-                    report = validate_waypoints_list(wps, frame_id=app_state.frame_id, pcd_points=cache.points, cache=cache)
-                    check_pct_report(report, cache, wps, bh)
-                    if not report["passed"]:
-                        self._audit_log("publish_path", f"blocked=validation_failed errors={report['errors']}")
-                        self._send_json({"ok": False, "error": " / ".join(report["errors"]), "validation": report},
-                                        HTTPStatus.BAD_REQUEST)
-                        return
-                    zones = gait_zones(wps, bh, cache.pct())
-                    before = app_state.ros_bridge.get_live_state().get("bridge_status") or {}
-                    session = body.get("control_session", "")
-                    if before.get("dryrun") is not True and (
-                            before.get("usage_mode") != 1 or not session or
-                            session != before.get("control_session")):
-                        raise ValueError("未确认当前导航模式，或遥控器已接管。请核对模式与定位，重新下发。")
-                    if not app_state.ros_bridge.confirm_profile(wps, zones, bh, session):
-                        raise ValueError("底盘未确认当前路径的 PCT 步态区间，请检查桥接版本和通信")
-                    # Re-read live telemetry after CPU work and profile acknowledgement.
-                    live_now = app_state.ros_bridge.get_live_state()
-                    bs_now = live_now.get("bridge_status") or {}
-                    if (bs_now.get("dryrun") is not before.get("dryrun") or
-                            (bs_now.get("dryrun") is not True and
-                             (bs_now.get("usage_mode") != 1 or bs_now.get("control_session") != session))):
-                        raise ValueError("控制权已变化，本次下发已取消。")
-                    if not live_now.get("planner_subscribers"):
-                        self._send_json({"ok": False, "error": "scan_planner_node 未订阅 /initial_path"},
-                                        HTTPStatus.BAD_REQUEST)
-                        return
-                    if (not live_now.get("odom_alive") or not live_now.get("robot_pose")
-                            or not live_now.get("bridge_alive") or bs_now.get("guard_reason") != ""
-                            or (not bs_now.get("dryrun") and bs_now.get("motion_state") != 17)):
-                        self._send_json({"ok": False, "error": "请先检查定位、桥接及速度保护状态 "
-                                         + str(bs_now.get("guard_reason", "请更新 GOS 并全量编译") or "")}, HTTPStatus.BAD_REQUEST)
-                        return
-                    if (live_now.get("editor_estop") or bs_now.get("editor_estop")
-                            or bs_now.get("hard_estop") or bs_now.get("soft_estop")):
-                        self._audit_log("publish_path", "blocked=estop_active")
-                        self._send_json(
-                            {"ok": False, "error": "当前处于 E-STOP 急停锁定状态，请先核实安全并解除急停后再下发路线"},
-                            HTTPStatus.BAD_REQUEST,
-                        )
-                        return
-                    rp = live_now["robot_pose"]
-                    anchor = (rp["x"], rp["y"], rp["z"] - bh)
-                    if math.dist(anchor, wps[0]) > .05:
-                        connection = [anchor, wps[0]]
-                        issue = execution_route_error(cache, connection) or cache.pct().supported(connection)
-                        if issue or math.dist(anchor[:2], wps[0][:2]) > .60 or abs(anchor[2]-wps[0][2]) > .35:
-                            raise ValueError(issue or "起点与当前位置不符，请重新规划")
-                    start_dist_m = None
-                    rp = live_now.get("robot_pose")
-                    if rp is not None and live_now.get("odom_alive"):
-                        rx, ry, rz = float(rp.get("x", 0.0)), float(rp.get("y", 0.0)), float(rp.get("z", 0.0))
-                        out_of_bounds = (
-                            not (math.isfinite(rx) and math.isfinite(ry) and math.isfinite(rz))
-                            or max(abs(rx), abs(ry), abs(rz)) > 500.0
-                        )
-                        if not out_of_bounds and len(cache.points) > 0:
-                            pmin, pmax = cache.bounds
-                            out_of_bounds = (
-                                rx < float(pmin[0]) - 10.0 or rx > float(pmax[0]) + 10.0
-                                or ry < float(pmin[1]) - 10.0 or ry > float(pmax[1]) + 10.0
-                                or rz < float(pmin[2]) - 5.0 or rz > float(pmax[2]) + 5.0
-                            )
-                        if out_of_bounds:
-                            self._audit_log("publish_path", f"blocked=pose_out_of_bounds pose=({rx:.2f},{ry:.2f},{rz:.2f})")
-                            self._send_json(
-                                {
-                                    "ok": False,
-                                    "error": (
-                                        f"安全拦截：当前 /lio/odom 位姿 ({rx:.2f}, {ry:.2f}, {rz:.2f}m) 已严重越界或发散，"
-                                        "禁止下发实机路线！请确认机器狗在对应先验地图现场并重启重定位。"
-                                    ),
-                                },
-                                HTTPStatus.BAD_REQUEST,
-                            )
-                            return
-                        drifting_now, drift_msg_now = _check_pose_drift(live_now)
-                        if drifting_now:
-                            self._audit_log(
-                                "publish_path",
-                                f"blocked=odom_drifting speed={live_now.get('odom_speed_mps')} drift1s={live_now.get('odom_drift_1s_m')}",
-                            )
-                            self._send_json(
-                                {
-                                    "ok": False,
-                                    "error": f"安全拦截：{drift_msg_now}",
-                                },
-                                HTTPStatus.BAD_REQUEST,
-                            )
-                            return
-                    start_dz_m = None
-                    if rp is not None and wps:
-                        blocked_prox, prox_msg, start_dist_m, start_dz_m = _check_route_start_proximity(
-                            rp, wps, bh, max_dz_m=0.35, max_dist_m=0.60
-                        )
-                        if blocked_prox and live_now.get("odom_alive"):
-                            self._audit_log(
-                                "publish_path",
-                                f"blocked=start_proximity dist={start_dist_m}m dz={start_dz_m}m wp0={tuple(round(v, 2) for v in wps[0])}",
-                            )
-                            self._send_json({"ok": False, "error": prox_msg}, HTTPStatus.BAD_REQUEST)
-                            return
-                    with app_state.lock:
-                        if cache is not app_state.planning_cache:
-                            raise ValueError("地图已变化，请重新规划")
-                        if bs_now.get("pct_profile_id") != profile_id(wps, zones, bh):
-                            raise ValueError("步态确认已过期，请重试")
-                        subs = app_state.ros_bridge.publish_path(wps, frame_id=app_state.frame_id)
-                    warnings_exec = []
-                    if subs == 0:
-                        warnings_exec.append("scan_planner_node 未订阅 /initial_path（请确认已启动 nav-dryrun 或 nav-live）")
-                    if not live_now.get("odom_alive"):
-                        warnings_exec.append("当前无活跃 /lio/odom，规划器在重定位收敛前会忽略本次路径")
-                    if start_dz_m is not None and start_dz_m > 0.45:
-                        warnings_exec.append(
-                            f"首航点地面高程 ({wps[0][2]:.2f}m) 与机器狗当前地面 ({rp['z'] - bh:.2f}m) 相差 {start_dz_m:.2f}m，请重新规划"
-                        )
-                    elif start_dist_m is not None and start_dist_m > 1.5:
-                        warnings_exec.append(
-                            f"机器狗当前位姿距路线起点 {start_dist_m:.2f}m，请核对起点是否与当前位置一致（若开始新路线请先点「全部清空」再选新点）"
-                        )
-                    if bs_now.get("dryrun") is True:
-                        warnings_exec.append("底盘桥接当前处于 DRYRUN 空跑模式（仅发 /cmd_vel_dryrun，狗不会实体移动）")
-                    self._audit_log(
-                        "publish_path",
-                        f"ok=True pts={len(wps)} subs={subs} start_dist={start_dist_m}m dz={start_dz_m}m "
-                        f"wp0={tuple(round(v, 2) for v in wps[0]) if wps else None} "
-                        f"wpN={tuple(round(v, 2) for v in wps[-1]) if wps else None} "
-                        f"warnings={len(warnings_exec)}",
-                    )
-                    self._send_json(
-                        {
-                            "ok": True,
-                            "published_points": len(wps),
-                            "subscribers": subs,
-                            "gait_sections": len(zones),
-                            "odom_alive": bool(live_now.get("odom_alive")),
-                            "start_dist_m": start_dist_m,
-                            "bridge_dryrun": bs_now.get("dryrun"),
-                            "warnings": warnings_exec,
-                            "validation": report,
-                        }
-                    )
+                        raise ValueError("未连接机载端")
+                    app_state.ros_bridge.pause(body.get("stamp"))
+                    self._send_json({"ok": True})
+                    return
+
+                if parsed.path in ("/api/publish_path", "/api/resume"):
+                    if not app_state.dispatch_lock.acquire(blocking=False):
+                        raise ValueError("正在规划或下发巡检，请勿重复操作")
+                    try:
+                        self._dispatch(body, parsed.path == "/api/resume")
+                    finally:
+                        app_state.dispatch_lock.release()
                     return
 
                 if parsed.path == "/api/publish_initialpose":
@@ -2873,8 +3050,14 @@ def create_http_server(app_state, host="0.0.0.0", port=8088, html_path=None):
                         speed_flat=float(body.get("speed_flat", 0.55)),
                         speed_stair=float(body.get("speed_stair", 0.40)),
                         hz=float(body.get("hz", 20.0)),
+                        checkpoints=body.get("checkpoints", []),
                     )
                     self._send_json({"ok": True, "sim": app_state.simulator.get_status(points=pts)})
+                    return
+
+                if parsed.path == "/api/sim/resume":
+                    app_state.simulator.resume()
+                    self._send_json({"ok": True, "sim": app_state.simulator.get_status()})
                     return
 
                 if parsed.path == "/api/sim/stop":

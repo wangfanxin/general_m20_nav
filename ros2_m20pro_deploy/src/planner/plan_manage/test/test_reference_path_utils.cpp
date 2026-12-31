@@ -4,6 +4,7 @@
 
 #include <plan_manage/reference_path_utils.h>
 #include <plan_manage/m20_route.h>
+#include <plan_manage/replan_tail.h>
 #include <plan_env/raycast.h>
 
 namespace
@@ -276,4 +277,68 @@ TEST(M20Route, ClimbPreservesSpliceAndBrakesBeforeTurn)
     v = next;
   }
   EXPECT_NEAR(v, profile.finish, .40*dt);
+}
+
+TEST(M20Replan, ExpiredAndStationaryTailsNeedNewSeeds)
+{
+  using scan_planner::sampleReplanTail;
+  const Eigen::Vector3d a(0.,0.,0.), b(.3,0.,0.), goal(1.,0.,0.);
+  std::vector<Eigen::Vector3d> pts;
+  EXPECT_FALSE(sampleReplanTail({}, goal, .2, pts));
+  EXPECT_FALSE(sampleReplanTail({a}, goal, .2, pts));
+  EXPECT_FALSE(sampleReplanTail({a,a,a}, goal, .2, pts));
+  EXPECT_FALSE(sampleReplanTail({a,b}, goal, 0., pts));
+  ASSERT_TRUE(sampleReplanTail({a,a,b,b}, goal, .2, pts));
+  EXPECT_GE(pts.size(), 7u);
+  EXPECT_TRUE(pts.front().isApprox(a));
+  EXPECT_TRUE(pts.back().isApprox(goal));
+  for (const auto& point : pts) EXPECT_TRUE(point.allFinite());
+}
+
+TEST(M20Route, CreditOnlyNewMeasuredTurnProgress)
+{
+  scan_planner::M20Route route;
+  route.reset({{0.,0.,0.}, {2.,0.,0.}, {0.,0.,0.}}, 0.);
+  for (int i=1; i<=19; ++i) route.observe({.1*i,0.,0.}, .3, 0., .1*i);
+  const double remaining = route.remaining();
+  route.observeTurn(0., .5, 0., 2., true);
+  route.observeTurn(1., .5, 0., 6., true);
+  route.observeTurn(2., .5, 0., 10., true);
+  EXPECT_FALSE(route.stalled(15.));
+  EXPECT_GT(route.secondsWithoutProgress(15.), 12.);
+  for (int i=0; i<20; ++i)
+    route.observeTurn((i%2)?2.:-1.5, .4, 0., 15.+.25*i, true);
+  route.observeTurn(M_PI, 0., 0., 21., true);
+  route.observeTurn(M_PI, .5, 0., 22., false);
+  EXPECT_TRUE(route.stalled(22.1));
+  EXPECT_DOUBLE_EQ(remaining, route.remaining());
+}
+
+TEST(M20Replan, PreferWideExitAndAvoidChangingSideForTies)
+{
+  using scan_planner::chooseBypass;
+  auto narrow_left = [](double s, double y) {
+    return std::abs(y) < .32 || (s > .90 && s < 1.05 && y > .55);
+  };
+  EXPECT_LT(chooseBypass(.4, 1.35, 0., .85, narrow_left), 0.);
+  auto centered = [](double, double y){ return std::abs(y) < .20; };
+  EXPECT_DOUBLE_EQ(chooseBypass(.4, 1.35, -.24, .85, centered), -.48);
+  EXPECT_DOUBLE_EQ(chooseBypass(.4, 1.35,  .24, .85, centered),  .48);
+  EXPECT_DOUBLE_EQ(chooseBypass(.4, 1.35, 0., .38, centered), 0.);
+  EXPECT_DOUBLE_EQ(chooseBypass(.4, 1.35, 0., .85, [](double,double){return true;}), 0.);
+}
+
+
+TEST(M20Route, BrakeOnlyForPlanarReversalInsideHorizon)
+{
+  scan_planner::M20Route route;
+  route.reset({{0.,0.,0.},{2.,0.,0.},{0.,0.,0.}}, 0.);
+  EXPECT_DOUBLE_EQ(route.reversalDistance(2.4), 2.);
+  EXPECT_LT(route.reversalDistance(1.9), 0.);
+  for (int i=1; i<=18; ++i) route.observe({.1*i,0.,0.}, .3, 0., i*.1);
+  EXPECT_LT(route.reversalDistance(2.4), 0.);
+  route.reset({{0.,0.,0.},{2.,0.,0.},{2.,2.,0.}}, 0.);
+  EXPECT_LT(route.reversalDistance(2.4), 0.);
+  route.reset({{0.,0.,0.},{2.,0.,1.},{0.,0.,2.}}, 0.);
+  EXPECT_LT(route.reversalDistance(2.4), 0.);
 }

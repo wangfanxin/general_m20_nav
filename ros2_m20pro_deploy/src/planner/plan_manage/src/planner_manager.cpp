@@ -1,5 +1,6 @@
 // #include <fstream>
 #include <plan_manage/planner_manager.h>
+#include <plan_manage/replan_tail.h>
 #include <chrono>
 #include <thread>
 
@@ -104,7 +105,8 @@ namespace scan_planner
     /*** STEP 1: INIT ***/
     double ts = (start_pt - local_target_pt).norm() > 0.1 ? pp_.ctrl_pt_dist / pp_.max_vel_ * 1.2 : pp_.ctrl_pt_dist / pp_.max_vel_ * 5; // pp_.ctrl_pt_dist / pp_.max_vel_ is too tense, and will surely exceed the acc/vel limits
     vector<Eigen::Vector3d> point_set, start_end_derivatives;
-    static bool flag_first_call = true, flag_force_polynomial = false;
+    if (!std::isfinite(ts) || ts <= 0. || !(pp_.max_acc_ > 0.)) return false;
+    bool flag_force_polynomial = local_data_.traj_id_ == 0;
     bool flag_regenerate = false;
     do
     {
@@ -112,9 +114,8 @@ namespace scan_planner
       start_end_derivatives.clear();
       flag_regenerate = false;
 
-      if (flag_first_call || flag_polyInit || flag_force_polynomial /*|| ( start_pt - local_target_pt ).norm() < 1.0*/) // Initial path generated from a min-snap traj by order.
+      if (flag_polyInit || flag_force_polynomial)
       {
-        flag_first_call = false;
         flag_force_polynomial = false;
 
         PolynomialTraj gl_traj;
@@ -144,10 +145,12 @@ namespace scan_planner
 
         double t;
         bool flag_too_far;
+        if (!std::isfinite(time) || time <= 0.) return false;
         ts *= 1.5; // ts will be divided by 1.5 in the next
         do
         {
           ts /= 1.5;
+          if (time / ts > 1024.) return false;  // bound work on degenerate inputs
           point_set.clear();
           flag_too_far = false;
           Eigen::Vector3d last_pt = gl_traj.evaluate(0);
@@ -175,65 +178,39 @@ namespace scan_planner
         double t;
         double t_cur = (node_->now() - local_data_.start_time_).seconds();
 
-        vector<double> pseudo_arc_length;
-        vector<Eigen::Vector3d> segment_point;
-        pseudo_arc_length.push_back(0.0);
-        for (t = t_cur; t < local_data_.duration_ + 1e-3; t += ts)
+        // The FSM and this worker read the clock at different times. An
+        // expired segment has no tail to append. Never index an empty vector.
+        if (!(t_cur >= 0. && t_cur < local_data_.duration_))
         {
-          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(t));
-          if (t > t_cur)
-          {
-            pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
-          }
+          flag_force_polynomial = flag_regenerate = true;
+          continue;
         }
-        t -= ts;
-
-        double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t) - local_target_pt).norm() / pp_.max_vel_ * 2;
+        vector<Eigen::Vector3d> segment_point;
+        for (t = t_cur; t < local_data_.duration_; t += ts)
+        {
+          if (segment_point.size() >= 1024) return false;
+          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(t));
+        }
+        const double last_t = t - ts;
+        const double poly_time = (segment_point.back() - local_target_pt).norm() / pp_.max_vel_ * 2;
         if (poly_time > ts)
         {
-          PolynomialTraj gl_traj = PolynomialTraj::one_segment_traj_gen(local_data_.position_traj_.evaluateDeBoorT(t),
-                                                                        local_data_.velocity_traj_.evaluateDeBoorT(t),
-                                                                        local_data_.acceleration_traj_.evaluateDeBoorT(t),
-                                                                        local_target_pt, local_target_vel, Eigen::Vector3d::Zero(), poly_time);
-
+          PolynomialTraj extension = PolynomialTraj::one_segment_traj_gen(
+              segment_point.back(), local_data_.velocity_traj_.evaluateDeBoorT(last_t),
+              local_data_.acceleration_traj_.evaluateDeBoorT(last_t), local_target_pt,
+              local_target_vel, Eigen::Vector3d::Zero(), poly_time);
           for (t = ts; t < poly_time; t += ts)
           {
-            if (!pseudo_arc_length.empty())
-            {
-              segment_point.push_back(gl_traj.evaluate(t));
-              pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
-            }
-            else
-            {
-              RCLCPP_ERROR(node_->get_logger(), "pseudo_arc_length is empty; aborting replan");
-              continuous_failures_count_++;
-              return false;
-            }
+            if (segment_point.size() >= 1024) return false;
+            segment_point.push_back(extension.evaluate(t));
           }
         }
 
-        double sample_length = 0;
-        double cps_dist = pp_.ctrl_pt_dist * 1.5; // cps_dist will be divided by 1.5 in the next
-        size_t id = 0;
-        do
+        if (!sampleReplanTail(segment_point, local_target_pt, pp_.ctrl_pt_dist, point_set))
         {
-          cps_dist /= 1.5;
-          point_set.clear();
-          sample_length = 0;
-          id = 0;
-          while ((id <= pseudo_arc_length.size() - 2) && sample_length <= pseudo_arc_length.back())
-          {
-            if (sample_length >= pseudo_arc_length[id] && sample_length < pseudo_arc_length[id + 1])
-            {
-              point_set.push_back((sample_length - pseudo_arc_length[id]) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id + 1] +
-                                  (pseudo_arc_length[id + 1] - sample_length) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id]);
-              sample_length += cps_dist;
-            }
-            else
-              id++;
-          }
-          point_set.push_back(local_target_pt);
-        } while (point_set.size() < 7); // If the start point is very close to end point, this will help
+          flag_force_polynomial = flag_regenerate = true;
+          continue;
+        }
 
         start_end_derivatives.push_back(local_data_.velocity_traj_.evaluateDeBoorT(t_cur));
         start_end_derivatives.push_back(local_target_vel);

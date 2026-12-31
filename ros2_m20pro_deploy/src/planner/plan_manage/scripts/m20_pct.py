@@ -212,6 +212,7 @@ class Tomogram:
         self.xyz[:, :2] *= RES
         # Worker order is (row, column, layer). Index all measured heights,
         # including overlapping floors, once for batched route cross sections.
+        self.row_y = np.ascontiguousarray(self.cells[:, 1], dtype=np.float64)
         self.columns = (self.cells[:, 1].astype(np.int64) << 20) + self.cells[:, 0].astype(np.int64)
         # Visibility is independent of search. A ceiling can also have an open
         # interval above it. Prefer surfaces connected to observed body poses.
@@ -267,7 +268,7 @@ class Tomogram:
         if not math.isfinite(x) or not math.isfinite(y) or max(abs(x), abs(y)) > 10000:
             raise ValueError("选点坐标无效")
         # The worker writes rows in ascending Y. Avoid a map scan per sample.
-        lo, hi = np.searchsorted(self.cells[:, 1], [(y-radius)/RES, (y+radius)/RES], side="left")
+        lo, hi = self.row_y.searchsorted([(y-radius)/RES, (y+radius)/RES])
         v = self.xyz[lo:hi, :2] - [x, y]
         d = np.hypot(v[:, 0], v[:, 1])
         ok = d < radius
@@ -578,15 +579,52 @@ class Tomogram:
 
     def supported(self, path):
         """Also check imported paths, including shortcuts across missing treads."""
+        # The same 10 cm stations as the scalar check. Probe the PCT columns
+        # in batches; each column can contain multiple overlapping floors.
+        if len(path)<2:
+            return ""
+        segments = [np.linspace(a,b,1+math.ceil(math.dist(a,b)/.10))
+                    for a,b in zip(path,path[1:])]
+        ends = np.cumsum([len(v) for v in segments])
+        samples = np.concatenate(segments)
+        if not np.isfinite(samples).all() or np.any(abs(samples[:,:2])>10000):
+            raise ValueError("选点坐标无效")
+        radius = .135
+        r = math.ceil(radius/RES)
+        offsets = np.arange(-r,r+1,dtype=np.int64)
         common = None
-        for k, (a, b) in enumerate(zip(path, path[1:]), 1):
-            for x, y, z in np.linspace(a, b, 1 + math.ceil(math.dist(a, b)/.10)):
-                ids, _ = self._near(x, y, .135)
-                matches = ids[np.abs(self.xyz[ids, 2]-z) <= .16]
-                components = set(self.cells[matches, 4])
-                common = components if common is None else common & components
-                if not common:
-                    return f"段 {k} 在 ({x:.2f}, {y:.2f}) 附近缺少连续可通行表面"
+        for base in range(0,len(samples),512):
+            part=samples[base:base+512]
+            x,y=np.rint(part[:,:2]/RES).astype(np.int64).T
+            # One inclusive X interval for each candidate Y row. The
+            # original open radial test below discards rectangle corners.
+            keys=((y[:,None]+offsets)<<20)+x[:,None]
+            lo=self.columns.searchsorted(keys-r).ravel()
+            count=self.columns.searchsorted(keys+r,side="right").ravel()-lo
+            group=np.repeat(np.arange(len(lo)),count)
+            ids=lo[group]+np.arange(len(group))-np.repeat(count.cumsum()-count,count)
+            idx=group//len(offsets)
+            delta=self.xyz[ids]-part[idx]
+            keep=(np.hypot(delta[:,0],delta[:,1])<radius)&(np.abs(delta[:,2])<=.16)
+            stations=idx[keep]
+            labels=self.cells[ids[keep],4]
+            # A component must cover every sample, not just each pair.
+            if common is None:
+                common=np.unique(labels[stations==0])
+            longest=0
+            retain=[]
+            for label in common:
+                seen=np.zeros(len(part)+1,dtype=bool)
+                seen[stations[labels==label]]=True
+                prefix=int(np.argmin(seen))
+                if prefix==len(part):
+                    retain.append(label)
+                longest=max(longest,prefix)
+            if not retain:
+                k=int(ends.searchsorted(base+longest,side="right"))+1
+                px,py=part[longest,:2]
+                return f"段 {k} 在 ({px:.2f}, {py:.2f}) 附近缺少连续可通行表面"
+            common=retain
         return ""
 
 
@@ -707,7 +745,18 @@ def gait_zones(path, body_height, terrain=None):
     return zones
 
 
-def profile_id(path, zones, body_height):
+def cruise_limits(values):
+    """Forward cruise caps in m/s. The second applies only to a verified ascent."""
+    if values is None:
+        return None
+    if (not isinstance(values, (list, tuple)) or len(values) != 2 or
+            any(type(v) not in (float, int) for v in values) or
+            not (.15 <= values[0] <= .55 and .15 <= values[1] <= .40)):
+        raise ValueError("速度超出范围，平地 0.15–0.55，直梯上行 0.15–0.40 m/s")
+    return tuple(map(float, values))
+
+
+def profile_id(path, zones, body_height, speeds=None):
     """Compare the bridge's independently computed gait profile before publishing."""
     points = np.asarray(path, dtype="<f8")
     if points.ndim != 2 or points.shape[1] != 3 or not 2 <= len(points) <= 4096:
@@ -716,4 +765,6 @@ def profile_id(path, zones, body_height):
     digest.update(json.dumps(machine_envelope()).encode())
     digest.update(json.dumps([PLAN_HALF_WIDTH, GUARD_HALF_WIDTH]).encode())
     digest.update(json.dumps([zones, body_height], sort_keys=True).encode())
+    if speeds is not None:
+        digest.update(json.dumps(cruise_limits(speeds)).encode())
     return digest.hexdigest()

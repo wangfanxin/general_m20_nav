@@ -200,6 +200,20 @@ def _setup(context):
             LaunchConfiguration("localization_backend").perform(context)
             or real_cfg.get("localization_backend", "super_lio")
         )
+        marker = os.path.splitext(pcd_map_file)[0] + ".localization.json"
+        if loc_backend == "auto":
+            loc_backend = "bievr" if os.path.lexists(marker) else "super_lio"
+        sync_params = {}
+        if loc_backend == "bievr":
+            root = os.environ.get("M20_BIEVR_HOME", "/ws/m20-bievr")
+            with open(os.path.join(root, "mapper", "m20.yaml"), encoding="utf8") as cfg:
+                calib = yaml.safe_load(cfg)
+            angles = [calib[key] for key in ("front_tilt_deg", "rear_tilt_deg")]
+            if not all(len(a)==2 for a in angles):
+                raise ValueError("Missing M20 head calibration")
+            sync_params = {"sync_dual_heads": True,
+                           "lidar_to_imu_ms": float(calib["lidar_to_imu_ms"]),
+                           "head_tilt_deg": [float(x) for a in angles for x in a]}
         front_topic = topics.get("front_lidar", "/lidar_front/points")
         rear_topic = topics.get("rear_lidar", "/lidar_rear/points")
         fused_topic = topics.get("fused_lidar", "/fused_lidar/points")
@@ -244,7 +258,7 @@ def _setup(context):
         )
         default_gait = (
             LaunchConfiguration("default_gait").perform(context)
-            or str(real_cfg.get("default_gait", "flat"))
+            or str(real_cfg.get("default_gait", "basic"))
         )
         auto_gait_arg = LaunchConfiguration("auto_set_gait").perform(context)
         auto_set_gait = (
@@ -306,6 +320,7 @@ def _setup(context):
                         output="screen",
                         parameters=[
                             cloud_filter_yaml,
+                            sync_params,
                             {
                                 "use_sim_time": use_sim_time,
                                 "input_topic": m20_lidar,
@@ -376,11 +391,8 @@ def _setup(context):
         # A gravity-map marker binds a specific prior to its calibration.
         # No fallback or second odom publisher on a failed verification.
         loc_hooks = real_cfg.get("localization_launch", {})
-        marker = os.path.splitext(pcd_map_file)[0] + ".localization.json"
-        if loc_backend == "auto":
-            loc_backend = "bievr" if os.path.lexists(marker) else "super_lio"
         if loc_backend == "bievr":
-            if use_sim_time or lio_cloud_topic != m20_lidar or body_pose_topic != "/lio/odom":
+            if not enable_cloud_filter or use_sim_time or lio_cloud_topic != m20_lidar or body_pose_topic != "/lio/odom":
                 raise RuntimeError("BIEVR requires the merged M20 scan and a live /lio/odom clock")
             root = os.environ.get("M20_BIEVR_HOME", "/ws/m20-bievr")
             starter = os.path.join(root, "mapper", "start_localizer.py")
@@ -831,7 +843,7 @@ def generate_launch_description():
             DeclareLaunchArgument("bridge_dryrun", default_value="",
                                   description="桥接空跑开关 (true=仅发 /cmd_vel_dryrun, false=实发 /NAV_CMD)"),
             DeclareLaunchArgument("default_gait", default_value="",
-                                  description="桥接目标与默认步态: stair (0x3003 敏捷楼梯) 或 flat (0x3002 敏捷平地)"),
+                                  description="默认 basic (0x1001)，可选 stair (0x3003 敏捷楼梯) 或 flat (0x3002 敏捷平地)"),
             DeclareLaunchArgument("auto_set_gait", default_value="",
                                   description="实车非 dryrun 下进入 RL 静止时是否自动发 /GAIT 切至目标步态 (默认 true)"),
             DeclareLaunchArgument("enable_map_editor", default_value="",

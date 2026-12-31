@@ -1,3 +1,4 @@
+#include <plan_manage/replan_tail.h>
 
 #include <plan_manage/scan_replan_fsm.h>
 #include <plan_manage/reference_path_utils.h>
@@ -587,6 +588,8 @@ namespace scan_planner
     {
       const double yaw_rate = last_odom_yaw_rate_;
       settled_ = route_.observe(odom_pos_, odom_vel_.norm(), yaw_rate, last_odom_sec_);
+      route_.observeTurn(cur_yaw, yaw_rate, odom_vel_.norm(), last_odom_sec_,
+                         exec_state_ == EXEC_TRAJ && go2_execution_frozen_);
       // Extra observations do not command motion, advance the route or
       // reset the 12 s watchdog. A new return still wins in the same scan.
       const bool stopped = odom_vel_.norm() < 0.06 && std::abs(yaw_rate) < 0.10;
@@ -934,8 +937,13 @@ namespace scan_planner
           changeFSMExecState(GEN_NEW_TRAJ, "M20_UNFREEZE");
           return;
         }
+        // Finish a planned stop at a reversal before asking for a trajectory
+        // on the other leg. Obstacle checks continue in the safety callback.
+        const double turn = route_.reversalDistance(.65 + self_double_cylinder_offset_, 0.);
+        const bool braking_for_turn = turn > 0. && local_target_vel_.norm() < .01 &&
+            (local_target_pt_ - route_.ahead(turn)).head<2>().norm() <= self_double_cylinder_offset_ + .02;
         if (t_cur >= info->duration_ - 0.01 ||
-            (!last_leg && (info->start_pos_ - pos).norm() >= replan_thresh_))
+            (!last_leg && !braking_for_turn && (info->start_pos_ - pos).norm() >= replan_thresh_))
           changeFSMExecState(REPLAN_TRAJ, "M20_PROGRESS");
         return;
       }
@@ -1048,7 +1056,8 @@ namespace scan_planner
 
       // A stopped or lagging M20 cannot start a new spline from the old
       // virtual pose. Preserve the global 3-D route and reset the local seed.
-      const bool reanchor = anchor_to_odom || (reference_reanchor_m_ > 0.0 &&
+      const bool expired = t_cur >= info->duration_ - .01;
+      const bool reanchor = anchor_to_odom || expired || (reference_reanchor_m_ > 0.0 &&
           (start_pt_ - odom_pos_).head<2>().norm() > reference_reanchor_m_);
       if (reanchor) {
         start_pt_ = odom_pos_;
@@ -1241,7 +1250,7 @@ namespace scan_planner
 
   bool SCANReplanFSM::tryOrderedSpline()
   {
-    if (stop_at_corners_) return false;
+    if (stop_at_corners_ || route_.reversalDistance(planning_horizon_) > 0.) return false;
     double length = std::min(planning_horizon_, route_.remaining());
     const auto& limits = planner_manager_->pp_;
     const bool flat_cruise = flat_stamp_ > 0 && flat_stamp_ == route_stamp_ && node_->now().seconds() <= flat_until_;
@@ -1547,8 +1556,13 @@ namespace scan_planner
         }
       };
 
-      double ahead = route_.lookahead(planning_horizon_);
-      bool stopping_at_corner = false;
+      const double reversal = route_.reversalDistance(planning_horizon_);
+      // At a pass-through reversal, bring the front cylinder to the vertex,
+      // leaving room to sweep the rear. Stops and final goals end the path
+      // and never qualify as interior vertices.
+      const double approach = std::max(.25, reversal - self_double_cylinder_offset_);
+      double ahead = route_.lookahead(reversal > 0. ? approach : planning_horizon_);
+      bool stopping_at_corner = reversal > 0. && ahead >= approach - 1e-5;
       if (stop_at_corners_)
       {
         // Stop cleanly at sharp corners (>35 deg) instead of curving early;
@@ -1600,16 +1614,11 @@ namespace scan_planner
         }
         if (first >= 0.)
         {
-          const double side = (start_pt_ - origin).dot(normal) < -0.04 ? -1. : 1.;
           const double exit = std::min(ahead, std::max(1.15, last + 0.15));
-          for (double offset : {0.48 * side, 0.68 * side, 0.78 * side,
-                                -0.48 * side, -0.68 * side, -0.78 * side})
+          const double offset = chooseBypass(first, exit, (start_pt_-origin).dot(normal),
+                                             max_detour_xy_, occupied);
+          if (offset != 0.)
           {
-            if (max_detour_xy_ > 0. && std::abs(offset) > max_detour_xy_) continue;
-            bool clear = true;
-            for (double d = first; clear && d < exit; d += 0.04)
-              clear = !occupied(d, offset);
-            if (!clear || occupied(exit, offset)) continue;
             local_target_pt_ = routePt(exit) + offset * normal;
             local_target_vel_ = tangent * (0.65 * max_vel);
             if (flat_follow_odom_z_) local_target_vel_.z() = 0.0;

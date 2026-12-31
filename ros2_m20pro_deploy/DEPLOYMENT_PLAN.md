@@ -225,7 +225,7 @@ docker rm -f scan_planner_m20pro 2>/dev/null || true
 3. **在重定位收敛状态下，人工遥控走一遍 1F → 2F 录制 Mode 3 连续 3D 路线并离线校验**（平地按 `f` 锁高，楼梯每 2–3 级台阶按空格打一点，折返平台在转角前/顶点/后各打一点）：
    ```bash
    ros2 run scan_planner route_recorder.py \
-     --odom /lio/odom --body-height 0.45 --frame-id world \
+     --odom /lio/odom --body-height 0.50 --frame-id world \
      --output /ws/data/routes/route_1f_2f.yaml
    ros2 run scan_planner route_recorder.py \
      --reverse-from /ws/data/routes/route_1f_2f.yaml \

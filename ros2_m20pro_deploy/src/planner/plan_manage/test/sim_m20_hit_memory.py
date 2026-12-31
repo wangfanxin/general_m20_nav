@@ -39,12 +39,12 @@ def main():
     # Coordinates in base_link, expected last positive time in seconds.
     # At 5.6 s a 1.1 s sensing gap must freeze both hold and fade clocks.
     cases = [
-        ("front", 1., 0., 4., 4.6),
+        ("front", 1., 0., 1., 1.6),
         ("blind side", 0., 1., 10., 10.7),
-        ("rear", -1., 0., 5.2, 5.9),
-        ("single", 1.5, 1., 7.1, 8.1),
-        ("saturated", 1.5, -1., 9.1, 10.1),
-        ("refreshed", -1.5, 1., 11., 12.),
+        ("rear", -1., 0., 1.7, 2.4),
+        ("single", 1.5, 1., 3., 3.9),
+        ("saturated", 1.5, -1., 5., 5.6),
+        ("refreshed", -1.5, 1., 8., 9.),
     ]
     seen, inflated = [], []
     start = time.monotonic()
@@ -63,7 +63,7 @@ def main():
         proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         try:
             end = time.monotonic() + 5.
-            while not (laser.get_subscription_count() and pose.get_subscription_count() and sub.get_publisher_count()):
+            while not (laser.get_subscription_count() and pose.get_subscription_count() and node.count_publishers(sub.topic_name)):
                 if proc.poll() is not None or time.monotonic() > end:
                     raise RuntimeError("GridMap topic discovery failed")
                 rclpy.spin_once(node, timeout_sec=.02)
@@ -82,7 +82,7 @@ def main():
                 odom.header.stamp = msg.header.stamp = node.get_clock().now().to_msg()
                 pose.publish(odom)
                 points = [(1. if i == 0 else 2., 0., 0.),
-                          (-1. if i in (0, 12) else -2., 0., 0.)]
+                          (-1. if i in (0, 7) else -2., 0., 0.)]
                 if i == 0 or i >= 100:
                     points.append((0., 1. if i == 0 else 2., 0.))
                 if i == 0:

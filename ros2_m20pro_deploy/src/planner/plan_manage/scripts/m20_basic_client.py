@@ -2,11 +2,58 @@
 """Read-only AOS usage-mode telemetry for the live navigation interlock."""
 import json
 import os
+import re
 import secrets
 import socket
 import struct
 import threading
 import time
+
+
+class ChassisSwitch:
+    """Process-local switch. Only the GOS launcher can request a handoff over SSH."""
+    def __init__(self, directory="/run"):
+        self.id = secrets.token_hex(12)
+        self.path = os.path.join(directory, "m20-" + self.id + ".sock")
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(self.path)
+        os.chmod(self.path, 0o600)
+        self.sock.setblocking(False)
+        self.armed = False
+
+    def close(self):
+        self.sock.close()
+        try:
+            os.unlink(self.path)
+        except FileNotFoundError:
+            pass
+
+    def poll(self, change):
+        try:
+            data, addr = self.sock.recvfrom(128)
+        except BlockingIOError:
+            return
+        try:
+            action, end = data.decode("ascii").split()
+            ok = action in ("claim", "release") and time.monotonic() < float(end) and change(action)
+        except (ValueError, UnicodeError):
+            ok = False
+        if addr:
+            try:
+                self.sock.sendto(b"ok" if ok else b"refused", addr)
+            except OSError:
+                pass  # Requester disconnected. State is also in bridge telemetry.
+
+    @staticmethod
+    def request(instance, action, directory="/run"):
+        if not re.fullmatch("[0-9a-f]{24}", instance) or action not in ("claim", "release"):
+            raise ValueError("invalid handoff")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+            client.settimeout(2)
+            client.bind(b"")  # Linux autobind
+            client.connect(os.path.join(directory, "m20-" + instance + ".sock"))
+            client.send(f"{action} {time.monotonic()+1.5}".encode())
+            return client.recv(32) == b"ok"
 
 AOS_DEFAULT_HOST = os.environ.get("M20_AOS_HOST", "10.21.31.103")
 AOS_DEFAULT_PORT = int(os.environ.get("M20_BASIC_SERVER_PORT", "30001"))
@@ -58,6 +105,12 @@ class ModeMonitor:
         self._lock = threading.RLock()
         self._session = ""
         self._last_nav = False
+        self._battery = (None, None, 0.)
+
+    def battery(self, now):
+        with self._lock:
+            left, right, stamp = self._battery
+            return (left, right) if now-stamp <= 8. else (None, None)
 
     def start(self):
         threading.Thread(target=self._run, name="aos-mode", daemon=True).start()
@@ -67,6 +120,13 @@ class ModeMonitor:
 
     def reason(self, now):
         return self.snapshot(now)[0]
+
+    def renew(self, now):
+        with self._lock:
+            if self._reason(now):
+                return ""
+            self._session = secrets.token_hex(12)
+            return self._session
 
     def snapshot(self, now):
         with self._lock:
@@ -110,6 +170,18 @@ class ModeMonitor:
 
     def _receive(self, packet, now):
         pd = packet.get("PatrolDevice") if isinstance(packet, dict) else None
+        if isinstance(pd,dict) and (pd.get("Type"),pd.get("Command")) == (1002,5):
+            items = pd.get("Items")
+            status = items.get("BatteryStatus",items) if isinstance(items,dict) else {}
+            if isinstance(status,dict):
+                def level(key):
+                    v = status.get(key)
+                    if isinstance(v,str) and v.isdecimal():
+                        v = int(v)
+                    return round(v) if type(v) in (int,float) and 0 <= v <= 100 else None
+                with self._lock:
+                    self._battery = level("BatteryLevelLeft"),level("BatteryLevelRight"),now
+            return
         if not isinstance(pd, dict) or (pd.get("Type"), pd.get("Command")) != (1002, 6):
             return
         items = pd.get("Items")
@@ -173,6 +245,9 @@ def navigation_ready(timeout=4.0):
 
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) == 4 and sys.argv[1] == "--chassis":
+        raise SystemExit(0 if ChassisSwitch.request(*sys.argv[2:]) else 1)
     if not navigation_ready():
         raise SystemExit("未确认 AOS 导航模式，请先用遥控器选择导航模式并检查状态。")
     print("ControlUsageMode=1")

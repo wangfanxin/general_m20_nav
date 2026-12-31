@@ -1,6 +1,7 @@
 """Regression checks for desktop and GOS mapping. No SSH, Docker or robot required."""
 import base64
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
@@ -14,6 +15,36 @@ import numpy as np
 import desktop
 import record
 import start_localizer
+
+
+def test_restart_uses_verified_live_pose_only_in_standby(tmp_path, monkeypatch):
+    pcd = tmp_path/'map.pcd'
+    pcd.touch()
+    bridge = dict(chassis_id='example', chassis_claimed=False, dryrun=False, stationary=True)
+    live = dict(bridge_alive=True, bridge_status=bridge, odom_alive=True,
+                robot_pose=dict(x=1., y=2., z=.1, yaw=np.pi/2))
+    state = dict(live=live, pcd_path=str(pcd))
+
+    class FakeHTTP:
+        def open(self, url, timeout):
+            assert url == 'http://127.0.0.1:8088/api/state'
+            return io.BytesIO(json.dumps(state).encode())
+
+    monkeypatch.setattr(request, 'build_opener', lambda *_: FakeHTTP())
+    check = lambda: start_localizer.standby('example', tmp_path)
+    assert check() == (pcd, '1.0,2.0,0.1,0,0,90.0')
+    for key, value in [('pose_diverged', True), ('odom_drifting', True), ('odom_alive', False)]:
+        live[key] = value
+        assert check()[1] == '0,0,0,0,0,0'
+        live[key] = not value
+    for key, value in [('chassis_id', 'other'), ('chassis_claimed', True),
+                       ('stationary', False), ('dryrun', True), ('control_session', 'active')]:
+        with monkeypatch.context() as patch:
+            patch.setitem(bridge, key, value)
+            with pytest.raises(RuntimeError):
+                check()
+    with pytest.raises(ValueError):
+        start_localizer.standby('example', tmp_path/'other')
 
 
 def test_bievr_prior_is_bound_to_exact_profile(tmp_path):
@@ -95,18 +126,61 @@ def test_nav_requires_explicit_mode_current_map_and_idle(tmp_path,monkeypatch):
         with pytest.raises(ValueError):
             call('nav-dryrun')
         status.update(maps=[dict(name='site',sha256='sha',profile_sha256='profile')],idle=False)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ValueError):
             call('nav-live',dict(body,confirm_chassis=True))
         assert call('nav-join')['ok'] and not seen
         assert call('nav-enter',dict(map_id='current'))['joined'] and not seen
         status.update(idle=True)
-        assert call('nav-dryrun')['dryrun'] and seen[0][:3]==['nav-dryrun','--pcd','site.pcd']
-        response['live']['bridge_status']['dryrun']=False
-        assert not call('nav-live',dict(body,confirm_chassis=True))['dryrun']
-        assert seen[1]==('NOS',True) and seen[2][0]=='nav-live'
-        assert call('nav-stop')['ok'] and seen[3]==['stop']
+        with pytest.raises(ValueError):
+            call('nav-dryrun')
+        response['live']['bridge_status'].update(dryrun=False,chassis_id='a'*24,chassis_claimed=False)
         assert not call('nav-enter',dict(map_id='current'))['joined']
-        assert seen[4]==('NOS',True) and seen[5][0]=='nav-live'
+        assert len(seen)==1 and seen[0][:3]==['nav-standby','--pcd','site.pcd']
+        assert seen[0][seen[0].index('--gait')+1]=='basic'
+        assert call('nav-stop',dict(body,chassis_id='a'*24))['factory']
+        assert seen[1:]==[['nav-chassis','a'*24,'release'],['stop'],('NOS',False)]
+    finally:
+        d._close()
+        d.session.cleanup()
+
+
+def test_chassis_handoff_keeps_localization(tmp_path,monkeypatch):
+    d=desktop.DesktopRecorder(tmp_path)
+    session='b'*24
+    calls=[]
+    status=dict(chassis_claimed=False,control_session='',stationary=True,usage_mode=1,motion_state=17)
+    def command(args):
+        calls.append(args)
+        assert args[:2]==['nav-chassis',session]
+        status['chassis_claimed']=args[2]=='claim'
+    def factory(remember,*,pause=False,standby=None):
+        assert standby==session and not status['chassis_claimed']
+        calls.append('pause' if pause else 'restore')
+    monkeypatch.setattr(d,'_bridge',lambda i:status)
+    monkeypatch.setattr(d,'_nav_command',command)
+    monkeypatch.setattr(d,'_restore',factory)
+    with pytest.raises(ValueError):
+        desktop.arguments('nav-claim',dict(chassis_id='invalid'))
+    try:
+        status['usage_mode']=0
+        with pytest.raises(RuntimeError):
+            d._handoff('nav-claim',session)
+        assert not calls
+        status['usage_mode']=1
+        assert d._handoff('nav-claim',session)['factory'] is False
+        with pytest.raises(RuntimeError):
+            d._handoff('nav-relocalize',session)
+        assert d._handoff('nav-factory',session)['factory'] is True
+        assert calls==['pause',['nav-chassis',session,'claim'],['nav-chassis',session,'release'],'restore']
+        calls.clear()
+        monkeypatch.setattr(d,'_nav_command',lambda a:calls.append(a))
+        assert d._handoff('nav-relocalize',session)['ok']
+        assert calls==[['nav-relocalize',session]]
+        calls.clear()
+        monkeypatch.setattr(d,'_restore',lambda *a,**kw: (_ for _ in ()).throw(RuntimeError()))
+        with pytest.raises(RuntimeError):
+            d._handoff('nav-claim',session)
+        assert not calls
     finally:
         d._close()
         d.session.cleanup()
@@ -257,6 +331,51 @@ def test_reconnect_preview(tmp_path, monkeypatch):
         record.preview("c"*16, 0, 0)
     with pytest.raises(ValueError):
         desktop.arguments("preview", dict(id=token, offset=-1))
+
+
+def test_cleanup_scoped_to_owned_recordings_and_retains_active_map(tmp_path,monkeypatch):
+    monkeypatch.setattr(record, "BAGS", tmp_path)
+    name='web_station_'+'f'*16
+    path=tmp_path/name
+    path.mkdir()
+    (path/'metadata.yaml').touch()
+    (path/'original.db3').touch()
+    other=tmp_path/'personal.db3'
+    other.touch()
+    (path/'link.db3').symlink_to(other)
+    with pytest.raises(RuntimeError):
+        record.remove_bag(name)
+    (path/'link.db3').unlink()
+    record.remove_bag(name)
+    assert other.exists() and not path.exists()
+    assert desktop.arguments("start",dict(name="map",keep_bag=False)) == ["start","map","discard-after-success"]
+    assert desktop.arguments("start",dict(name="map")) == ["start","map"]
+    with pytest.raises(ValueError):
+        desktop.arguments("cleanup",dict(kind='bag',key='../other',confirmed=True))
+    client=desktop.DesktopRecorder(tmp_path)
+    try:
+        client.library=[dict(kind='map',key='current',sha256='active')]
+        with pytest.raises(ValueError,match='当前地图'):
+            client._cleanup(['cleanup','map','current'],type('Config',(),{'desktop':type('Map',(),{'digest':'active'})}))
+    finally:
+        client.session.cleanup()
+
+
+def test_record_suspends_factory_before_capture_without_claim(tmp_path, monkeypatch):
+    client=desktop.DesktopRecorder(tmp_path)
+    client.secret='mock'
+    calls=[]
+    def run(args):
+        calls.append(args)
+        return dict(ok=True,phase='starting')
+    monkeypatch.setattr(client,'_run',run)
+    monkeypatch.setattr(client,'_restore',lambda remember,**kw:calls.append(kw))
+    try:
+        client.request('start',dict(name='my_map'))
+        assert calls==[dict(mapping=True,pause=True),['start','my_map']]
+    finally:
+        client.expiry.cancel()
+        client.session.cleanup()
 
 
 def test_raw_capture_pipeline(tmp_path, monkeypatch):

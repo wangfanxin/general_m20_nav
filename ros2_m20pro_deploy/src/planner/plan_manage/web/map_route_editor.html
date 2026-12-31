@@ -171,35 +171,6 @@
     color: #B91C1C;
   }
   .tele-pill.danger b { color: #991B1B; }
-  .robot-locate-pill {
-    position: absolute;
-    left: 12px;
-    bottom: 12px;
-    z-index: 14;
-    display: none;
-    align-items: center;
-    gap: 7px;
-    padding: 7px 11px;
-    border-radius: 10px;
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-    backdrop-filter: blur(8px);
-    transition: transform .12s, box-shadow .12s;
-  }
-  .robot-locate-pill:hover { transform: translateY(-1px); }
-  .robot-locate-pill.show { display: inline-flex; }
-  .robot-locate-pill.info {
-    background: rgba(239, 246, 255, 0.96);
-    border: 1px solid #93C5FD;
-    color: #1D4ED8;
-  }
-  .robot-locate-pill.danger {
-    background: rgba(254, 242, 242, 0.97);
-    border: 1px solid #FCA5A5;
-    color: #B91C1C;
-  }
   .tele-pill b {
     font-family: var(--mono);
     font-variant-numeric: tabular-nums;
@@ -791,23 +762,6 @@
   details.acc[open] summary::before { transform: rotate(90deg); }
   details.acc summary:hover { color: var(--primary); }
 
-  .wp-table-wrap {
-    max-height: 158px; overflow-y: auto; margin-top: 6px;
-    border: 1px solid var(--border); border-radius: 8px;
-  }
-  table.wp-table {
-    width: 100%; border-collapse: collapse;
-    font-family: var(--mono); font-size: 10.6px;
-  }
-  table.wp-table th, table.wp-table td {
-    padding: 4px 5px; border-bottom: 1px solid #F1F5F9; text-align: right;
-  }
-  table.wp-table th {
-    position: sticky; top: 0; background: #F8FAFC;
-    color: var(--muted); font-family: var(--sans); font-weight: 700; text-align: center;
-  }
-  table.wp-table td.idx { text-align: center; color: var(--amber); font-weight: 700; }
-
   .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
   .field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -873,6 +827,7 @@
     background: #F8FAFC; font-size: 11px;
   }
   .preflight-box.show { display: block; }
+  #followRobot[aria-pressed=true]{background:#047565;color:white;border-color:#047565}
   .pf-hdr {
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 6px; font-weight: 700; color: var(--text-2);
@@ -896,7 +851,15 @@
   .pf-row.offline .pf-val { color: var(--muted); }
 
 
+  #patrolBox{margin-top:10px;font-size:13px;color:#155d5f;padding:10px;border-radius:8px;background:#ecf8f6}
+  #patrolProgress{width:100%;height:7px;accent-color:#047565}
+  #patrolBox button[hidden],#markHere[hidden]{display:none}
+  .speed-caps{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12px;font-weight:600;margin:10px 0 4px}
+  .speed-caps label{display:flex;gap:6px;align-items:center;flex:1;white-space:nowrap}
+  .speed-caps input[type=number]{font:600 13px var(--mono);padding:6px;min-width:58px;width:100%}
+  .speed-hint{color:var(--muted);display:block;line-height:1.45}
   .pct-row {display:flex;align-items:center;justify-content:space-between;background:#f1f6fa;border-radius:7px;padding:7px 10px;color:#30495f}
+  .pct-row button[aria-pressed=true]{background:#ffecd4;color:#a73d07;border-color:#fac381}
   .pct-row:first-child b{color:#078a70}
   .pct-row:last-child:not(:first-child) b{color:#ce5318}
   #pctSelection{font-size:12px;color:#526979;line-height:1.6;max-height:165px;overflow:auto}
@@ -906,9 +869,23 @@
   #pctPins,#pctHover{pointer-events:none;position:absolute;display:none}
   #pctPins{inset:0;overflow:hidden;z-index:3}
   .solid-view #pctPins{display:block}
-  #pctPins span{position:absolute;transform:translate(-50%,-105%);width:27px;height:27px;text-align:center;border-radius:50% 50% 50% 6px;line-height:23px;font-size:12px;font-weight:700;color:white;background:#265ca1;border:2px solid #fff;box-shadow:0 2px 8px #0c33564d}
-  #pctPins span:last-child{background:#e85b16}
-  #pctPins span:first-child{background:#008966}
+  #pctPins span{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);
+    box-sizing:border-box;min-width:24px;height:24px;padding:0 4px;border:2px solid white;border-radius:999px;
+    background:#2459bd;color:white;font:700 12px/1 system-ui,"Microsoft YaHei",sans-serif;
+    font-variant-numeric:tabular-nums;box-shadow:0 1px 4px #10264855,0 0 0 1px #13356620}
+  #pctPins span.goal{background:#d94416}
+  #pctPins span.start{background:#007b65}
+  #pctPins span.checkpoint{background:#9a5200;border-radius:7px}
+  #pctPins .visit-offset{position:absolute;height:0;border-top:1.5px dashed #285db7;
+    transform-origin:0 50%;pointer-events:none}
+  #pctPins .visit-offset::after{content:"";position:absolute;right:-3px;top:-4px;width:6px;height:6px;
+    border:1px solid white;border-radius:50%;background:#2459bd}
+  #pctPins .live-heading{position:absolute;z-index:1;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:#007d6a;border:2px solid white;box-shadow:0 0 0 4px #00ac9440,0 2px 6px #002c43a8}
+  .live-heading i{display:block;position:absolute;inset:4px;clip-path:polygon(99% 50%,7% 6%,26% 50%,7% 94%);background:white}
+  #pctPins .pose-seed{position:absolute;width:16px;height:16px;transform:translate(-50%,-50%);border:2px dashed #b54708;background:#fff7e5e8;border-radius:50%;box-shadow:0 0 0 2px white}
+  .pose-seed i{position:absolute;left:6px;top:4px;transform-origin:0 50%;height:4px;width:34px;background:#c15310;box-shadow:0 0 0 1px white}
+  .pose-seed i:after{content:"";position:absolute;right:-6px;top:-5px;border-left:10px solid #c15310;border-top:7px solid transparent;border-bottom:7px solid transparent}
+  .pose-seed b{position:absolute;left:6px;bottom:26px;transform:translateX(-50%);padding:4px 8px;background:#fff8e9;color:#96450d;border:1px solid #ecb366;border-radius:7px;font-size:12px;white-space:nowrap}
   #pctHover{z-index:5;transform:translate(-50%,-50%);width:23px;height:23px;border:2px solid #fff;border-radius:50%;background:#13b89577;box-shadow:0 0 0 2px #007e79}
   #pctHover span{position:absolute;left:23px;top:-13px;background:#123846ed;color:white;font:600 12px/1.8 var(--mono);border-radius:7px;padding:5px 10px;white-space:nowrap}
   .route-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
@@ -966,12 +943,6 @@
       <button id="btnEstop" class="btn-estop" onclick="setEstop(true)">
         <span>急停 E-STOP</span>
       </button>
-      <button class="btn-icon" onclick="openSettings(true)" title="系统与膨胀层参数设置">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-      </button>
     </div>
   </header>
 
@@ -990,9 +961,8 @@
 
         <!-- 左上悬浮楼层栏 + 工具栏 -->
         <div class="vp-controls-stack">
-          <div class="float-bar" id="floorBar"></div>
 
-          <div class="float-bar" id="toolBar2D">
+          <div class="float-bar" id="toolBar2D" style="display:none">
             <select id="planMode" aria-label="平面显示" onchange="resetView()">
               <option value="body">机身层 · 0.45 m</option><option value="plan">建筑平面</option>
               <option value="fixed" id="fixedPlan" hidden>固定高程平面</option><option value="raw">切片点云</option>
@@ -1012,10 +982,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
               <span class="poseText">设置起点</span>
             </button>
-            <div id="yawInlineWrap" class="yaw-inline" title="实机 /initialpose 偏航角 (度)">
-              <span>Yaw°</span>
-              <input id="initPoseYawDeg" type="number" step="15" value="0" />
-            </div>
+            <input id="initPoseYawDeg" type="hidden" value="0">
             <div class="map-rotation" aria-label="俯视图旋转">
               <button class="tool-btn" onclick="rotateMapView(2)" title="逆时针旋转地图 2°">↶ 左转 2°</button>
               <button class="tool-btn map-angle" onclick="rotateMapView(0)" title="恢复原方向">0°</button>
@@ -1028,15 +995,15 @@
           </div>
 
           <div class="float-bar rviz-bar" id="toolBar3D">
-            <select id="view3DScope" aria-label="三维楼层与楼梯" onchange="refreshModel(true)"></select>
+            <select id="view3DScope" aria-label="选点楼层" title="只切换显示，规划时自动寻找跨层通道" onchange="changeLevel(true)"></select>
             <select id="view3DStyle" aria-label="三维显示方式" onchange="refreshModel(true)">
-              <option value="solid" selected>实体体素</option><option value="pct">PCT 通行地面</option><option value="model">建筑模型</option><option value="points">点云对照</option>
+              <option value="solid" selected>实体体素</option><option value="pct">PCT 通行地面</option><option value="points">点云对照</option>
             </select>
             <label><input type="checkbox" id="cutRoof" checked onchange="refreshModel(false)">去顶</label>
             <label title="隐藏孤立体素簇，楼梯剖切时隐藏遮挡梯段的墙面。复核障碍物请关闭过滤并查看点云。"><input type="checkbox" id="prune3D" checked onchange="refreshModel(true)">去杂点</label>
             <label title="仅裁剪显示高度，不修改原始地图。楼梯间保留上下层之间的梯段。">
-              <input type="range" id="cutHeight" min="0.4" max="2.4" step="0.1" value="1.2"
-                aria-label="楼层显示高度" oninput="queueModelCut()"><output id="cutLabel">1.2 m</output>
+              <input type="range" id="cutHeight" min="0.4" max="2.4" step="0.1" value="0.5"
+                aria-label="楼层显示高度" oninput="queueModelCut()"><output id="cutLabel">0.5 m</output>
             </label>
             <label hidden style="display:none"><input type="checkbox" id="box3D"></label>
             <div id="pickOptions">
@@ -1069,9 +1036,6 @@
           <div class="ct-meta" id="ctMeta">离墙: -- | 踏面</div>
           <div class="ct-snap" id="ctSnap">● stair1 - 已自动吸附 [按Shift解除]</div>
         </div>
-
-        <!-- 左下角机器狗位置提示条（跨层跳转 / 越界告警） -->
-        <button id="robotLocatePill" class="robot-locate-pill" onclick="onRobotLocatePillClick()"></button>
 
         <!-- 右下角悬浮图例 -->
         <div class="map-legend">
@@ -1149,6 +1113,8 @@
         <div id="realPreflightBox" class="preflight-box">
           <div class="pf-hdr">
             <span>机器狗定位</span>
+            <button id="followRobot" class="btn btn-xs" aria-pressed="false" onclick="setFollow(!state.followRobot)" title="视角持续跟随机器狗，拖动地图退出跟随">跟随机器狗</button>
+            <button id="clearRealTrail" class="btn btn-xs" onclick="state.realTrail=[];rvizEngine.render();drawMap();drawEgoMonitor()">清轨迹</button>
             <button class="btn btn-xs" onclick="runFullPreflightCheck()">刷新自检</button>
           </div>
           <div class="pf-grid">
@@ -1172,6 +1138,11 @@
           <button class="btn btn-xs" onclick="clearRoute()">🗑 全部清空</button>
         </div>
 
+        <div class="speed-caps" id="cruiseLimits">
+          <label>平地 <input id="simSpeedFlat" aria-label="平地前进速度" type="number" min="0.15" max="0.55" step="0.01" value="0.55" required></label>
+          <label>楼梯 <input id="simSpeedStair" aria-label="楼梯上行速度" type="number" min="0.15" max="0.40" step="0.01" value="0.40" required></label><span>m/s</span>
+        </div>
+        <small class="speed-hint">楼梯速度用于确认的上行直段，转弯与下行可更慢。</small>
         <div class="route-actions">
           <button id="btnPlan" class="btn-cta" onclick="planSelection()" disabled>规划路线</button>
         <button id="btnPrimaryExec" class="btn-cta" disabled onclick="onPrimaryExecute()">
@@ -1179,8 +1150,17 @@
         </button>
         </div>
         <div id="simCtrlSubrow" class="cta-subrow">
-          <button class="btn" onclick="stopSimulation(false)">⏸ 暂停</button>
+          <button class="btn" id="simPause" onclick="toggleSimPause()">⏸ 暂停</button>
           <button class="btn" onclick="stopSimulation(true)">⏹ 重置起点</button>
+        </div>
+        <div id="patrolBox" hidden>
+          <div id="patrolState" role="status"></div>
+          <progress id="patrolProgress" max="1" value="0"></progress>
+          <div class="row">
+            <button class="btn" id="pausePatrol" onclick="patrolAction('pause')">暂停巡检</button>
+            <button class="btn" id="resumePatrol" onclick="patrolAction('resume')">继续巡检</button>
+            <button class="btn" id="remainingPatrol" onclick="patrolAction('remaining')">重规划剩余路线</button>
+          </div>
         </div>
         <div id="validationBanner" class="val-banner"></div>
 
@@ -1189,21 +1169,10 @@
           <div id="trackCheckBody"></div>
         </details>
         <details class="acc">
-          <summary id="wpTableSummary">航点微调列表 (0 点)</summary>
-          <div class="wp-table-wrap">
-            <table class="wp-table">
-              <thead><tr><th>#</th><th>X</th><th>Y</th><th>地面Z</th><th>质心Z</th><th></th></tr></thead>
-              <tbody id="wpTbody"></tbody>
-            </table>
-          </div>
-        </details>
-
-        <details class="acc">
           <summary>导出/载入 YAML 路线</summary>
           <div class="row">
             <input id="routeFilename" type="text" value="pct_route.yaml" style="flex:1;" />
-            <button class="btn btn-xs btn-solid-primary" onclick="saveRouteYaml(false)">保存 YAML</button>
-            <button class="btn btn-xs" onclick="saveRouteYaml(true)" title="同时生成反向返程 YAML">⇄ 双保存</button>
+            <button class="btn btn-xs btn-solid-primary" onclick="saveRouteYaml()">保存 YAML</button>
           </div>
           <div class="row">
             <select id="routeSelect" class="ctrl" style="flex:1;"></select>
@@ -1212,45 +1181,17 @@
           </div>
         </details>
 
-        <details class="acc">
-          <summary>输入目标坐标</summary>
-          <div style="font-size:11px;color:var(--text-2);margin-top:5px;line-height:1.5;">
-            <div>起点: <code id="startText" class="mono">自动取起点</code></div>
-            <div>目标: <code id="goalText" class="mono">未选</code></div>
-          </div>
-          <div class="row">
-            <input id="manualGoalX" type="number" step="0.1" placeholder="目标 X (m)" style="flex:1;" />
-            <input id="manualGoalY" type="number" step="0.1" placeholder="目标 Y (m)" style="flex:1;" />
-            <button class="btn btn-xs btn-solid-primary" onclick="planManualGoal()">设为目标</button>
-          </div>
-        </details>
       </section>
 
       <section class="card side-card">
         <div class="sc-hdr"><div class="sc-title">常用地址 <span>PLACES</span></div></div>
         <div class="row"><input id="pctName" type="text" maxlength="28" placeholder="例如 308 室" style="flex:1">
-          <button class="btn btn-xs" onclick="rememberPlace()">标记末点</button></div>
+          <button class="btn btn-xs" onclick="rememberPlace()">标记末点</button>
+          <button id="markHere" class="btn btn-xs" hidden onclick="rememberPlace(true)">记录当前位置</button></div>
         <div id="pctPlaces"></div><div id="heightHint" style="font-size:11px;color:var(--muted)"></div><div id="heightWarning" hidden></div>
         <div style="color:var(--muted);font-size:11px;margin-top:7px">按地图保存在本机浏览器。点击地址设为目标。</div>
       </section>
     </aside>
-  </div>
-</div>
-
-<!-- 设置弹窗 -->
-<div id="settingsModal" class="modal-backdrop" onclick="if(event.target===this)openSettings(false)">
-  <div class="modal-box">
-    <div class="modal-hdr">
-      <span>仿真速度</span>
-      <button class="btn btn-xs" onclick="openSettings(false)">✕</button>
-    </div>
-    <div class="grid-2">
-      <div class="field"><label>仿真平层速度 (m/s)</label><input id="simSpeedFlat" type="number" step="0.05" value="0.55" /></div>
-      <div class="field"><label>仿真直梯上行目标 (m/s)</label><input id="simSpeedStair" type="number" min="0.12" max="0.40" step="0.01" value="0.40" /></div>
-    </div>
-    <div class="row" style="justify-content:flex-end;margin-top:12px;">
-      <button class="btn" onclick="openSettings(false)">关闭</button>
-    </div>
   </div>
 </div>
 
@@ -1284,7 +1225,8 @@ const state = {
   pollInFlight: false,     // 防止 /api/live 在弱网下并发堆积
   lastRealPollMs: 0,
   virtualStart: null,
-  lastGoal: null,
+  followRobot: false,
+  stopTargets:new Set(),via:[],checkpoints:[],
   waypoints: [],           // [[x, y, z_ground], ...]
   comWaypoints: [],
   cumS: [],                // 累积 3D 里程
@@ -1292,6 +1234,7 @@ const state = {
   live: {},                // ROS 2 实机遥测
   sim: {},                 // 仿真闭环遥测
   realTrail: [],           // 实机历史轨迹
+  poseSeed: null,         // A requested pose never supplies a planning anchor.
   estopActive: false,
   poseDragging: false,
   poseStartWorld: null,
@@ -1373,7 +1316,7 @@ function getActiveRobotPose() {
   if (state.runMode === "sim") {
     return (state.sim && state.sim.robot_pose) || null;
   }
-  if (!state.live || !state.live.odom_alive) return null;
+  if (!state.live?.odom_alive || state.poseSeed || isLivePoseDiverged()) return null;
   return state.live.robot_pose || null;
 }
 
@@ -1454,7 +1397,6 @@ function setTool(tool) {
   document.getElementById("pctPose").classList.toggle("active",tool==="pose");
   if(tool==="pose" && state.runMode==="real") showToast("按住机器狗所在的地面，向机头方向拖动后松开");
   document.getElementById("toolPose").className = "tool-btn" + (tool === "pose" ? " active" : "");
-  document.getElementById("yawInlineWrap").classList.toggle("show", tool === "pose");
   mapCanvas.style.cursor="crosshair";
   drawMap();
 }
@@ -1476,46 +1418,13 @@ function setRunMode(mode) {
   if (state.viewMode === "3d") rvizEngine.render();
 }
 
-function openSettings(show) {
-  document.getElementById("settingsModal").classList.toggle("show", !!show);
-}
-
 function renderFloorUI() {
-  const bar = document.getElementById("floorBar");
-  bar.innerHTML = "";
-
-  const floorLayers = state.layers.filter(l => l.kind === "floor");
-  floorLayers.forEach(l => {
-    const fl = floorById(l.id) || l;
-    const tag = floorTag(fl);
-    const btn = document.createElement("button");
-    btn.className = "floor-btn" + (state.viewMode === "2d" && l.id === state.activeLayerId ? " active" : "");
-    btn.textContent = `${tag} (${l.z_floor >= 0 ? "+" : ""}${l.z_floor.toFixed(2)}m)`;
-    btn.onclick = () => switchToFloor(l.id);
-    bar.appendChild(btn);
-  });
-
-  const btn3d = document.createElement("button");
-  btn3d.className = "floor-btn rviz-btn" + (state.viewMode === "3d" ? " active" : "");
-  btn3d.textContent = "3D 选点";
-  btn3d.onclick = () => switchTo3DView();
-  bar.appendChild(btn3d);
-
-  if (state.storyHeights.length) {
-    const div = document.createElement("span");
-    div.className = "dh-divider";
-    bar.appendChild(div);
-    const dh = document.createElement("span");
-    dh.className = "dh-summary";
-    dh.textContent = "ΔH: " + state.storyHeights.map(s => `${s.delta_h_m.toFixed(2)}m`).join(" | ");
-    bar.appendChild(dh);
-  }
-
   renderSelection();
   renderAddresses();
 }
 // The plan contains ground XYZ only. Preview labels are never sent to PCT.
 function robotAnchor() {
+  if (state.poseSeed) return null;
   if (state.runMode !== "real" || !state.online || !state.live?.odom_alive || isLivePoseDiverged()) return null;
   const p = state.live.robot_pose;
   return p ? [p.x, p.y, p.z - state.bodyHeight] : null;
@@ -1552,13 +1461,13 @@ async function receiveDesktopReference() {
       window.parent.postMessage({type:"m20-reference-ready",id},origin);
     });
     if(route.map_id!==state.mapId) throw new Error("机载地图与桌面不同，请重新同步。");
-    const r=await apiPost("/api/validate_route",{waypoints:route.waypoints,reference_id:id});
+    const r=await apiPost("/api/validate_route",{waypoints:route.waypoints,via:route.via,checkpoints:route.checkpoints,reference_id:id});
     if(state.referenceId!==id || route.map_id!==state.mapId) return;
     if(!r.ok || !r.validation?.passed || r.reference_id!==id)
       throw new Error(r.error||r.validation?.errors?.join(" / ")||"机载路线复核失败。");
-    applyNewWaypoints(route.waypoints,null,r.validation);
+    applyNewWaypoints(route.waypoints,null,r.validation,route);
     renderSelection();
-    updateStartGoalText();
+
     updateExecutionUI();
   } catch(err) {
     if(state.referenceId!==id)return;
@@ -1566,12 +1475,19 @@ async function receiveDesktopReference() {
     box.textContent="未载入，未下发 · "+err.message;
   }
 }
+// Keep the original clicks for editing or changing a via into a stop.
+// Pins stay at the exact tap. Route coordinates and the list use validated PCT visits.
+const tapPositions = new WeakMap();
+function plannedVisit(p,i,count) {
+  return i>0 && i<count-1 && state.via.length===count-2 ?
+    state.waypoints[state.via[i-1]] || p : p;
+}
 function renderSelection() {
   const group = document.getElementById("pctSelection");
   group.replaceChildren();
   const start = robotAnchor() || state.virtualStart;
-  const waiting = state.runMode==="real" && !start && !state.referenceId;
-  const pts = state.referenceId && state.waypoints.length ?
+  const waiting = state.runMode==="real" && !start && !state.waypoints.length;
+  const pts = !state.pctPoints.length && state.waypoints.length ?
     [state.waypoints[0],state.waypoints.at(-1)] : start ? [start, ...state.pctPoints] : state.pctPoints;
   if (!pts.length) {
     group.textContent = waiting ? "正在等待机器狗定位，可在地图上重定位。" : "在地面上依次标记起点、途经点和目标。";
@@ -1582,9 +1498,26 @@ function renderSelection() {
     line.className = "pct-row";
     const title = document.createElement("b");
     title.textContent = i === 0 && !waiting ? "起点" : i===pts.length-1 ? "目标" : "途经 "+i;
+    if(state.floors.length>1)title.textContent+=" · "+floorTag(findNearestFloorByZ(p[2]));
     const value = document.createElement("code");
-    value.textContent = fmtXYZ(p);
-    line.append(title,value);
+    const visit=plannedVisit(p,i,pts.length);
+    const offset=Math.hypot(visit[0]-p[0],visit[1]-p[1]);
+    value.textContent = fmtXYZ(visit);
+    if(offset>=.01)value.title="选点 "+fmtXYZ(p)+" · 居中偏移 "+Math.round(offset*100)+" cm";
+    line.append(title);
+    if(!state.referenceId && i>0 && i<pts.length-1){
+      const btn=document.createElement("button");
+      btn.className="btn btn-xs";
+      btn.textContent=state.stopTargets.has(p)?"停车检查":offset>=.01?"居中 "+Math.round(offset*100)+" cm":"沿途经过";
+      btn.setAttribute("aria-pressed",String(state.stopTargets.has(p)));
+      btn.title="普通途经点可在 60 cm 内居中，点击改为原选点停车等候";
+      btn.onclick=()=>{
+        if(state.stopTargets.has(p))state.stopTargets.delete(p);else state.stopTargets.add(p);
+        selectionChanged();
+      };
+      line.append(btn);
+    }
+    line.append(value);
     group.append(line);
   });
 }
@@ -1594,7 +1527,7 @@ function resetSelection() {
   ++state.planSeq;
   state.virtualStart=null;
   state.pctPoints=[];
-  state.lastGoal=null;
+  state.stopTargets.clear();
   state.routeDirty=false;
 
 }
@@ -1602,15 +1535,14 @@ function selectionChanged() {
   detachReference();
   state.planning=false;
   ++state.planSeq;
-  state.lastGoal=state.pctPoints.at(-1)||null;
   state.routeDirty=!!state.pctPoints.length;
   applyNewWaypoints([], [], null);
   renderSelection();
-  updateStartGoalText();
+
 }
 function undoPoint() {
   if(state.referenceId)return clearRoute();
-  if (state.pctPoints.length) state.pctPoints.pop();
+  if (state.pctPoints.length) state.stopTargets.delete(state.pctPoints.pop());
   else if(state.virtualStart) state.virtualStart=null;
   else return showToast("没有可撤回的选点");
   selectionChanged();
@@ -1635,11 +1567,13 @@ async function planSelection() {
   msg.className="val-banner";
   msg.textContent=state.desktopPlanner?"正在优化路线并复核净空，首次编译或建图可能需要几分钟…":"正在检查地面连通性与机身净空…";
   try {
-    const res = await apiPost("/api/plan_pct", {points, map_id:state.mapId});
+    const stop_targets=points.flatMap((p,i)=>i>0 && i<points.length-1 && state.stopTargets.has(p)?[i]:[]);
+    const res = await apiPost("/api/plan_pct", {points,stop_targets,map_id:state.mapId});
     if(seq!==state.planSeq) return false;
     if(!res.ok) throw new Error(res.error || "未找到路线");
     state.routeDirty=false;
-    applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation);
+    state.freshPlan=true;
+    applyNewWaypoints(res.waypoints, res.com_waypoints, res.validation,res);
     renderSelection();
     return true;
   } catch(err) {
@@ -1678,12 +1612,16 @@ async function selectPoint(p,tool) {
   if (tool==="pose") {
     if(state.runMode==="real") {
       if(!state.online)return showToast("定位未连接",true);
+      if(state.followRobot)setFollow(false);
       const yaw=(Number(document.getElementById("initPoseYawDeg").value)||0)*Math.PI/180;
       const res=await apiPost("/api/publish_initialpose",{x:p[0], y:p[1],ground_z:p[2],yaw,map_id:state.mapId});
       if (!res.ok) return showToast(res.error||"重定位失败",true);
       if(res.warning)return showToast(res.warning,true);
+      state.poseSeed={point:p.slice(),yaw,time:performance.now(),map:state.mapId};
       state.realTrail=[];
-      showToast("已发送重定位初值");
+      showToast("初值已发送，请静置约 4 秒，等待点云匹配");
+      updateRealPreflightUI();
+      rvizEngine.render();
     } else state.virtualStart=p;
     selectionChanged();
     setTool("waypoint");
@@ -1693,6 +1631,7 @@ async function selectPoint(p,tool) {
     if (!state.virtualStart && state.runMode==="sim") {
       state.virtualStart=state.pctPoints[0] || [0,0,-state.bodyHeight];
     }
+    state.stopTargets.clear();
     state.pctPoints=[p];
   } else state.pctPoints.push(p);
   selectionChanged();
@@ -1731,8 +1670,10 @@ function storePlaces(data) {
   try { localStorage.setItem(addressKey(),JSON.stringify(data)); renderAddresses(); }
   catch(_) { showToast("浏览器无法保存地址",true); }
 }
-function rememberPlace() {
-  const text=document.getElementById("pctName"), name=text.value.trim(), point=state.pctPoints.at(-1)||state.virtualStart;
+function rememberPlace(here=false) {
+  const text=document.getElementById("pctName"), name=text.value.trim(), point=here ? robotAnchor() : state.pctPoints.at(-1)||state.virtualStart;
+  if(here && !point)return showToast("请等待定位完成",true);
+  if(here && !name)return showToast("请先输入地点名称");
   if(!name||!point) return showToast("先点选地面，再输入房间名",true);
   if(addresses().some(a=>a.name===name)) return showToast("该名称已使用",true);
   storePlaces([...addresses(),{name,point}]);text.value="";
@@ -1747,37 +1688,20 @@ function recomputeRouteCumS() {
   state.cumS = arr;
 }
 
-function updateStartGoalText() {
-  const st = getEffectiveStart();
-  const sEl = document.getElementById("startText");
-  const gEl = document.getElementById("goalText");
-  if (sEl) {
-    sEl.textContent = st
-      ? `(${st[0].toFixed(2)}, ${st[1].toFixed(2)}, z=${st[2].toFixed(2)})`
-      : "点选起点或默认地图原点";
-  }
-  if (gEl) {
-    gEl.textContent = state.lastGoal
-      ? `(${state.lastGoal[0].toFixed(2)}, ${state.lastGoal[1].toFixed(2)}, z=${state.lastGoal[2].toFixed(2)})`
-      : "点击地图选单点目标";
-  }
+function itinerary(){
+  return {via:state.via.slice(),checkpoints:state.checkpoints.slice()};
 }
-
-function planManualGoal() {
-  const gx = parseFloat(document.getElementById("manualGoalX").value);
-  const gy = parseFloat(document.getElementById("manualGoalY").value);
-  if (!Number.isFinite(gx) || !Number.isFinite(gy)) return showToast("请输入有效的 X / Y 坐标", true);
-  pickXY(gx,gy,"goal");
-}
-
-function applyNewWaypoints(wps, comWps, validation) {
+function applyNewWaypoints(wps, comWps, validation,marks={}) {
+  state.canResumeSim=false;
+  state.planningMs=marks.planning_ms;
+  state.via=marks.via||[];
+  state.checkpoints=marks.checkpoints||[];
   state.waypoints = wps || [];
   state.comWaypoints = comWps || state.waypoints.map(p => [p[0], p[1], Number((p[2] + state.refHeight).toFixed(4))]);
   state.validation = validation || null;
   recomputeRouteCumS();
   renderValidationBanner();
   updateExecutionUI();
-  renderWaypointTable();
   drawMap();
   drawProfile();
   drawEgoMonitor();
@@ -1803,56 +1727,26 @@ function renderValidationBanner() {
   const cls = caution ? "caution" : v.passed ? "pass" : "fail";
   const ico = caution ? "!" : v.passed ? "✓" : "✕";
   const title = caution ? "路线已生成 · 实时保护可能停车" : v.passed ? "静态校验通过" : "静态校验未通过";
-  const sub = `楼梯步态 ${s.gait_sections||0} 段 · ${s.num_points || state.waypoints.length}点 · 总长 ${s.total_length_m ?? 0}m · 最大坡度 ${s.max_slope_deg ?? 0}°`;
-  const segments = (s.terrain || []).map(t =>
-    `${t.name}（距起点 ${t.start_m}–${t.end_m} m）`).join(" · ");
-  const model = {simulation:"离线估算", measured:"实测外形", unverified:"未标定"}[s.envelope_source];
-  const roof = Number.isFinite(s.roof_min_m) ? `上方回波最低 ${+(s.roof_min_m*100).toFixed(1)} cm` : "上方无回波";
-  const clearance = model ? `<div class="val-sub" title="地面到上方障碍的可用高度。机身参考点离地 50 cm。坡段和楼梯按 80 cm 复核，无回波时净空未知。">${model} · 平地净空须大于 ${+(s.required_height_m*100).toFixed(1)} cm · ${roof}</div>` : "";
-  const errs = (v.errors || []).map(e => `<div class="val-warn-line" style="color:#B91C1C;">✕ ${e}</div>`).join("");
-  const warnings = v.warnings || [];
-  const warningLine = w => `<div class="val-warn-line">⚠ ${w}</div>`;
-  const warns = warnings.slice(0,2).map(warningLine).join("") +
-    (warnings.length>2 ? `<details><summary>另有 ${warnings.length-2} 条提示</summary>${warnings.slice(2).map(warningLine).join("")}</details>` : "");
-  box.className = `val-banner ${cls}`;
-  box.innerHTML = `<span class="val-icon">${ico}</span>
-    <div style="min-width:0;">
-      <div><b>${title}</b></div>
-      ${state.referenceId?'<div class="val-sub">桌面路线 · 已逐点核对</div>':''}
-      <div class="val-sub">${sub}</div>
-      ${segments ? `<div class="val-sub" title="按水平路程标出地形范围，实机提前停稳切步态，离开后恢复">${segments}</div>` : ""}
-      ${clearance}${errs}${warns}
-    </div>`;
-}
-
-function renderWaypointTable() {
-  const tbody = document.getElementById("wpTbody");
-  document.getElementById("wpTableSummary").textContent = `航点微调列表 (${state.waypoints.length}点)`;
-  tbody.innerHTML = "";
-  state.waypoints.forEach((p, idx) => {
-    const zCom = (p[2] + state.refHeight).toFixed(2);
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td class="idx">${idx + 1}</td>
-      <td>${p[0].toFixed(2)}</td>
-      <td>${p[1].toFixed(2)}</td>
-      <td>${p[2].toFixed(2)}</td>
-      <td style="color:var(--purple);">${zCom}</td>
-      <td><button class="btn btn-xs" onclick="deleteWaypoint(${idx})">×</button></td>
-    `;
-    tbody.appendChild(tr);
-  });
-}
-
-async function deleteWaypoint(idx) {
-  detachReference();
-  state.waypoints.splice(idx, 1);
-  let val = null;
-  if (state.waypoints.length >= 2) {
-    const r = await apiPost("/api/validate_route", { waypoints: state.waypoints });
-    val = r.validation;
+  box.className = "val-banner "+cls;
+  const symbol=document.createElement("span"),body=document.createElement("div");
+  symbol.className="val-icon";
+  symbol.textContent=ico;
+  const bold=document.createElement("b");
+  bold.textContent=title+(state.referenceId?" · 桌面原路线":"")+
+    (Number.isFinite(state.planningMs)?" · 规划 "+(state.planningMs/1000).toFixed(2)+" 秒":"");
+  body.append(bold);
+  const issues=[...(v.errors||[]),...(v.warnings||[])];
+  if(issues.length){
+    const details=document.createElement("details"),summary=document.createElement("summary");
+    summary.textContent="查看原因（"+issues.length+"）";
+    details.append(summary);
+    for(const issue of issues){
+      const line=document.createElement("div");line.className="val-warn-line";
+      line.textContent=issue;details.append(line);
+    }
+    body.append(details);
   }
-  applyNewWaypoints(state.waypoints, null, val);
+  box.replaceChildren(symbol,body);
 }
 
 function clearRoute() {
@@ -1863,7 +1757,7 @@ function clearRoute() {
   }
   applyNewWaypoints([], [], null);
   renderSelection();
-  updateStartGoalText();
+
   apiPost("/api/clear_view", {}).catch(() => {});
   showToast("已清空旧路线与历史轨迹");
 }
@@ -1871,19 +1765,24 @@ function clearRoute() {
 async function reverseCurrentRoute() {
   detachReference();
   if (state.waypoints.length < 2) return showToast("至少需要 2 个航点", true);
-  state.waypoints.reverse();
-  const r = await apiPost("/api/validate_route", { waypoints: state.waypoints });
-  applyNewWaypoints(state.waypoints, null, r.validation);
+  const rev=arr=>arr.map(i=>state.waypoints.length-1-i).reverse();
+  const marks={via:rev(state.via),checkpoints:rev(state.checkpoints)};
+  const waypoints=state.waypoints.slice().reverse();
+  const r=await apiPost("/api/validate_route",{waypoints});
+  if(!r.ok || !r.validation?.passed)return showToast(r.error||r.validation?.errors?.[0]||"反向路线未通过校验",true);
+  resetSelection();
+  applyNewWaypoints(waypoints, null, r.validation,marks);
+  renderSelection();
   showToast("已将当前路线整线反转");
 }
 
-async function saveRouteYaml(alsoReverse) {
+async function saveRouteYaml() {
   if (state.waypoints.length < 2) return showToast("请先生成有效路径", true);
   const filename = document.getElementById("routeFilename").value.trim() || "pct_route.yaml";
-  const res = await apiPost("/api/save_route", { filename, waypoints: state.waypoints, also_reverse: alsoReverse });
+  const res = await apiPost("/api/save_route", { filename, waypoints: state.waypoints,...itinerary() });
   if (!res.ok) return showToast(res.error || "保存失败", true);
   await refreshStateQuiet();
-  showToast(alsoReverse ? `已保存正反向 YAML 至 ${res.path}` : `已保存 YAML: ${res.path}`);
+  showToast("已保存 YAML 至 "+res.path);
 }
 
 async function loadRouteYaml() {
@@ -1893,23 +1792,113 @@ async function loadRouteYaml() {
   if (!res.ok) return showToast(res.error || "载入失败", true);
   resetSelection();
   renderSelection();
-  applyNewWaypoints(res.waypoints, null, res.validation);
+  applyNewWaypoints(res.waypoints, null, res.validation,res);
   showToast(`已载入路线 ${filename} (${state.waypoints.length} 点)`);
 }
 
 // ==============================================================================
 // 7. 仿真 / 实机双模闭环控制与 E-STOP
 // ==============================================================================
+function stopText(code) {
+  if (!code) return "";
+  if (code.startsWith("odom_vz:")) return "定位垂直速度异常 "+code.slice(8)+" m/s";
+  if (code.startsWith("odom_speed:")) return "定位速度异常 "+code.slice(11)+" m/s";
+  if (code.startsWith("odom_jump_") || code==="pose_jump") return "定位跳变，请核对位姿";
+  if (code.startsWith("odom_speed_")) return "定位速度异常";
+  return ({
+    cloud_timeout:"双雷达点云超时", cloud_stamp:"点云时间异常", cloud_not_advancing:"点云时间戳未前进",
+    invalid_cloud:"点云格式异常", waiting_cloud:"等待双雷达点云", waiting_pose_or_points:"等待定位和点云",
+    invalid_velocity:"速度反馈异常", motion_info_timeout:"底盘反馈超时", odom_timeout:"定位数据中断",
+    odom_stamp:"定位时间异常", odom_diverged_bounds:"定位超出范围", non_finite_odom:"定位数值异常",
+    invalid_orientation:"姿态数据异常", obstacle:"检测到障碍，等待通路恢复",
+    gait_switching:"停车切换步态",gait_settling:"等待步态和机身高度稳定",gait_timeout:"步态切换未稳定",
+    stair_gait_required:"等待楼梯步态",clock_step_restart:"时钟跳变，请重启定位和规划",
+    manual_override:"遥控器已接管",aos_status_timeout:"遥控器模式反馈中断",aos_not_idle:"遥控器状态不允许执行",localization_only:"仅定位",
+    hardware_estop:"硬件急停",soft_estop:"底盘急停",editor_estop:"网页急停",rl_exit:"已退出 RL 控制"
+  })[code] || "底盘保护，请检查诊断";
+}
+function obstacleText(b) {
+  const h=b?.obstacle_hit;
+  if(b?.guard_reason!=="obstacle" || !h || ![h.x,h.y,h.z,h.age_s].every(Number.isFinite))return "";
+  const cm=(v,pos,neg)=>Math.abs(v)<.005?"":(v>0?pos:neg)+Math.round(Math.abs(v)*100)+" cm";
+  const xyz=[cm(h.x,"前","后"),cm(h.y,"左","右"),cm(h.z,"上","下")].filter(Boolean);
+  return " · "+(h.latest?"最新帧":"历史回波")+"（"+h.age_s.toFixed(2)+" 秒前） · 距机身中心 "+
+    (xyz.join(" ")||"不足 1 cm");
+}
+function latchedReason(b) {
+  if (!b?.estop_wait_new_path || b.waiting_for_route || b.control_interrupted) return "";
+  return stopText(b.stop_reason || b.odom_fault_reason);
+}
+function patrolUI(){
+  const p=state.runMode==="real" && state.live?.patrol;
+  document.getElementById("patrolBox").hidden=!p;
+  const running=p && ["TRACKING","REOBSERVING","PENDING","PAUSING","SETTLING","UNCONFIRMED"].includes(p.phase);
+  const waiting=p && ["PAUSED","CHECKPOINT"].includes(p.phase);
+  const locked=running||waiting;
+  for(const field of speedFields())field.disabled=!!(locked||state.sim?.running||state.execInFlight);
+  if(!p)return false;
+  if(locked && p.speeds)setSpeeds(p.speeds);
+  const b=state.live.bridge_status;
+  const label=({PENDING:"等待接收",TRACKING:"巡检中",REOBSERVING:"受阻 · 复核中",PAUSING:"等待停稳",PAUSED:"已暂停",
+    CHECKPOINT:"检查点已停稳，等待继续",SETTLING:"到点，等待停稳",REACHED:"已到达终点",START_MISMATCH:"起点不符",
+    CONTROL_LOST:"巡检已中断",GOAL_MISSED:"未到达目标",BLOCKED:"通路受阻",STALLED:"无进展，巡检已停止",
+    UNCONFIRMED:"未确认执行状态",ODOM_LOST:"定位中断"})[p.phase]||p.phase;
+  const rate=p.length?Math.min(1,p.progress/p.length):0;
+  const reason=latchedReason(b) || (running && !b?.estop_wait_new_path && stopText(b?.guard_reason));
+  const detail=reason && !["REACHED","CHECKPOINT","PAUSED"].includes(p.phase)?" · "+reason:"";
+  document.getElementById("patrolState").textContent=label+detail+" · "+Math.floor(rate*100)+"% · 剩余 "+p.remaining.toFixed(1)+" m"+
+    (p.stops?" · 检查点 "+p.stops_passed+"/"+p.stops:"")+
+    (running && !b?.estop_wait_new_path?obstacleText(b):"");
+  document.getElementById("patrolProgress").value=rate;
+  const pause=document.getElementById("pausePatrol"),resume=document.getElementById("resumePatrol");
+  pause.hidden=!running || p.phase==="SETTLING";
+  pause.textContent=p.phase==="PAUSING"?"重试暂停":"暂停巡检";
+  resume.hidden=!waiting;
+  resume.disabled=!robotAnchor()||isStandby()||!state.live.bridge_status?.stationary||state.execInFlight;
+  document.getElementById("remainingPatrol").hidden=!!running||p.phase==="REACHED";
+  return !!running || !!(waiting && !state.freshPlan);
+}
+async function patrolAction(action){
+  const p=state.live?.patrol;
+  if(!p || state.execInFlight)return;
+  state.execInFlight=true;
+  updateExecutionUI();
+  try{
+    if(action==="remaining"){
+      if(!robotAnchor())throw new Error("请等待定位后再规划");
+      const detail=(await apiGet("/api/patrol")).patrol;
+      if(!detail||detail.stamp!==p.stamp)throw new Error("巡检发生变化，请刷新");
+      resetSelection();
+      state.pctPoints=detail.targets;
+      state.stopTargets=new Set(detail.pending_stops.map(i=>state.pctPoints[i]));
+      selectionChanged();
+      await planSelection();
+      return;
+    }
+    const r=await apiPost("/api/"+action,{stamp:p.stamp,map_id:state.mapId,control_session:state.live.bridge_status?.control_session});
+    if(!r.ok)throw new Error(r.error||"未确认操作");
+    if(action==="resume")state.freshPlan=false;
+    showToast(action==="pause"?"已请求暂停，等待机载确认":"已发送剩余路段");
+  }catch(e){showToast(e.message,true);}
+  finally{state.execInFlight=false;updateExecutionUI();}
+}
 function updateExecutionUI() {
+  const patrolRunning=patrolUI();
   const btn = document.getElementById("btnPrimaryExec");
   const labelEl = document.getElementById("btnPrimaryExecLabel");
   const subrow = document.getElementById("simCtrlSubrow");
   const pfBox = document.getElementById("realPreflightBox");
+  const here=document.getElementById("markHere");
+  here.hidden=state.runMode!=="real";
+  here.disabled=!robotAnchor();
   let nextCls = "btn-cta";
   let nextLabel = "启动仿真";
   if (state.runMode === "sim") {
     if (pfBox) pfBox.classList.remove("show");
     const running = !!(state.sim && state.sim.running);
+    const simPause=document.getElementById("simPause");
+    simPause.disabled=!running && (!state.sim?.robot_pose || !["CHECKPOINT","PAUSED"].includes(state.sim?.motion_state) || !state.canResumeSim);
+    simPause.textContent=running?"暂停":(state.sim?.motion_state==="CHECKPOINT"?"检查点 · 继续":"继续仿真");
     if (state.execInFlight) {
       nextCls = "btn-cta busy";
       nextLabel = "⏳ 正在启动仿真...";
@@ -1930,7 +1919,7 @@ function updateExecutionUI() {
     } else {
       nextCls = "btn-cta real-mode";
       nextLabel = state.online
-        ? "开始巡检"
+        ? (isStandby() ? "请先在顶部接管底盘" : "开始巡检")
         : "等待连接";
     }
     subrow.classList.remove("show");
@@ -1945,7 +1934,7 @@ function updateExecutionUI() {
   }
   const valid=!!state.validation?.passed && state.waypoints.length>=2 && !state.routeDirty;
   const planning=!!state.planning;
-  btn.disabled=state.execInFlight || planning || !valid || (state.runMode==="real" && !robotAnchor());
+  btn.disabled=patrolRunning || state.execInFlight || planning || !valid || (state.runMode==="real" && (!robotAnchor() || isStandby()));
   const plan=document.getElementById("btnPlan");
   plan.disabled=planning || state.execInFlight || state.pickPending || !!state.referenceId ||
     (state.runMode==="real" ? !robotAnchor() || !state.pctPoints.length :
@@ -1961,6 +1950,10 @@ function updateExecutionUI() {
   }
 }
 
+function isStandby(){
+  const b=state.live?.bridge_status;
+  return state.runMode==="real" && b?.chassis_claimed===false && !b.dryrun;
+}
 function isLivePoseDiverged() {
   const live = state.live || {};
   if (live.pose_diverged) return true;
@@ -2013,112 +2006,6 @@ function isRobotOnCurrentFloor(rp) {
   return String(nearest.id) === String(lyr.id);
 }
 
-function updateRobotLocatePill() {
-  try {
-    const pill = document.getElementById("robotLocatePill");
-    if (!pill) return;
-    const setPill = (cls, txt, action, floorId = "") => {
-      if (pill.className !== cls) pill.className = cls;
-      if (txt !== null && pill.textContent !== txt) pill.textContent = txt;
-      if (action !== null && pill.dataset.action !== action) pill.dataset.action = action;
-      if (floorId !== null && pill.dataset.floorId !== floorId) pill.dataset.floorId = floorId;
-    };
-    const rp = getActiveRobotPose();
-    if (!rp) {
-      setPill("robot-locate-pill", null, null, null);
-      return;
-    }
-    const diverged = (state.runMode === "real") && isLivePoseDiverged();
-    if (diverged) {
-      setPill(
-        "robot-locate-pill show danger",
-        `⚠ 定位发散/越界 (${rp.x.toFixed(1)}, ${rp.y.toFixed(1)}, ${rp.z.toFixed(1)}m) · 点击开启 [<span class="poseText">设置起点</span>]`,
-        "reloc",
-        ""
-      );
-      return;
-    }
-    const drifting = (state.runMode === "real") && !!(state.live && state.live.odom_drifting);
-    if (drifting) {
-      const spd = Number(state.live.odom_speed_mps || 0).toFixed(2);
-      setPill(
-        "robot-locate-pill show danger",
-        `⚠ 静止定位漂移 (v=${spd}m/s) 已拦截发车 · 请静置或点击重新定位`,
-        "reloc",
-        ""
-      );
-      return;
-    }
-    const hoverStop = (state.runMode === "real") && !!(state.live && state.live.planner_hover_stop);
-    if (hoverStop) {
-      setPill(
-        "robot-locate-pill show danger",
-        `⚠ 规划器检测到前方实时障碍(红点)已保护停机 · 请核查障碍或重新选点`,
-        "center_robot",
-        ""
-      );
-      return;
-    }
-    if (state.viewMode === "2d") {
-      const gz = rp.ground_z != null ? rp.ground_z : (rp.z - state.bodyHeight);
-      if (!isRobotOnCurrentFloor(rp)) {
-        const nearest = findNearestFloorByZ(gz);
-        const zf = nearest ? Number(nearest.z_floor ?? 0) : gz;
-        const tag = nearest ? `${floorTag(nearest)} (${zf >= 0 ? "+" : ""}${zf.toFixed(2)}m)` : `Z=${gz.toFixed(2)}m`;
-        setPill(
-          "robot-locate-pill show info",
-          `● 机器狗当前位于 ${tag} · 点击切换并居中显示`,
-          "jump_floor",
-          nearest ? String(nearest.id) : ""
-        );
-        return;
-      }
-      const w = mapCanvas.clientWidth, h = mapCanvas.clientHeight;
-      const [sx, sy] = worldToScreen(rp.x, rp.y);
-      if (w > 40 && h > 40 && (sx < 18 || sx > w - 18 || sy < 18 || sy > h - 18)) {
-        setPill(
-          "robot-locate-pill show info",
-          `● 机器狗在当前层视野外 (${rp.x.toFixed(1)}, ${rp.y.toFixed(1)}) · 点击居中定位`,
-          "center_robot",
-          ""
-        );
-        return;
-      }
-    }
-    setPill("robot-locate-pill", null, null, null);
-  } catch (_) {}
-}
-
-async function onRobotLocatePillClick() {
-  const pill = document.getElementById("robotLocatePill");
-  if (!pill) return;
-  if (pill.dataset.action === "reloc") {
-    setTool("pose");
-    return;
-  }
-  if (pill.dataset.action === "jump_floor") {
-    const fid = pill.dataset.floorId || "";
-    if (fid && state.floors.some(f => String(f.id) === fid)) {
-      await switchToFloor(fid);
-    }
-    const rp = getActiveRobotPose();
-    if (rp) {
-      state.view.cx = rp.x;
-      state.view.cy = rp.y;
-      drawMap();
-    }
-    return;
-  }
-  if (pill.dataset.action === "center_robot") {
-    const rp = getActiveRobotPose();
-    if (rp) {
-      state.view.cx = rp.x;
-      state.view.cy = rp.y;
-      drawMap();
-    }
-  }
-}
-
 function updateRealPreflightUI() {
   const live = state.live || {};
   const bs = live.bridge_status || {};
@@ -2140,7 +2027,10 @@ function updateRealPreflightUI() {
   const drifting = odomOk && !diverged && !!live.odom_drifting;
   const rp = live.robot_pose;
   const initSubs = Number(live.initpose_subscribers || 0);
-  if (diverged) {
+  if(state.poseSeed) {
+    const waiting=performance.now()-state.poseSeed.time<6500;
+    setRow("pfRelocRow","pfRelocVal","warn",waiting?"请静置，正在匹配地图":"暂未定位，请核对位置和朝向");
+  } else if (diverged) {
     setRow("pfRelocRow", "pfRelocVal", "fail", `✕ 定位越界 (${rp.x.toFixed(0)},${rp.y.toFixed(0)},${rp.z.toFixed(0)}m)`);
   } else if (drifting) {
     setRow("pfRelocRow", "pfRelocVal", "fail", `✕ 静止漂移 v=${Number(live.odom_speed_mps || 0).toFixed(2)}m/s`);
@@ -2164,10 +2054,14 @@ function updateRealPreflightUI() {
     setRow("pfExecRow", "pfExecVal", "warn", "⚠ 缺 /lio/odom");
   } else if (!bAlive) {
     setRow("pfExecRow", "pfExecVal", "warn", "⚠ 未见底盘桥接状态");
+  } else if (isStandby()) {
+    setRow("pfExecRow","pfExecVal","warn","仅定位 · 未接管底盘");
   } else if (!bs.dryrun && (bs.usage_mode!==1 || !bs.control_session)) {
     setRow("pfExecRow","pfExecVal","fail",bs.guard_reason==="manual_override"?"遥控器接管 · 自动巡检已禁用":"未确认导航模式或机载状态");
+  } else if (latchedReason(bs)) {
+    setRow("pfExecRow", "pfExecVal", "fail", "已中断 · "+latchedReason(bs));
   } else if (bs.guard_reason) {
-    setRow("pfExecRow", "pfExecVal", "fail", "Mode 3 速度保护 · " + bs.guard_reason);
+    setRow("pfExecRow", "pfExecVal", bs.guard_reason.startsWith("gait_")?"warn":"fail", stopText(bs.guard_reason));
   } else if (bs.dryrun) {
     setRow("pfExecRow", "pfExecVal", "warn", "⚠ DRYRUN 空跑 (不驱底盘)");
   } else if (bs.motion_state !== 17) {
@@ -2180,8 +2074,8 @@ function updateRealPreflightUI() {
   const eOn = !!(live.editor_estop || bs.editor_estop || bs.hard_estop || bs.soft_estop);
   if (eOn) {
     setRow("pfEstopRow", "pfEstopVal", "fail", `⛔ 急停锁止中 (桥接=${bs.editor_estop ? "已确认" : "待确认"})`);
-  } else if (bs.estop_wait_new_path) {
-    setRow("pfEstopRow", "pfEstopVal", "warn", "防窜车锁: 请重新点击开始执行");
+  } else if (bs.estop_wait_new_path && !bs.waiting_for_route && !isStandby()) {
+    setRow("pfEstopRow", "pfEstopVal", "warn", "已锁止 · 排除故障后重新规划");
   } else if (eSubs > 0 || bAlive) {
     setRow("pfEstopRow", "pfEstopVal", "pass", `✓ 已连通 (订阅=${eSubs})`);
   } else {
@@ -2206,6 +2100,23 @@ async function runFullPreflightCheck() {
   }
 }
 
+function speedFields(){
+  return ["simSpeedFlat","simSpeedStair"].map(id=>document.getElementById(id));
+}
+function currentSpeeds(){
+  for(const field of speedFields())if(!field.reportValidity())throw new Error("请检查速度范围");
+  return speedFields().map(field=>field.valueAsNumber);
+}
+function setSpeeds(speeds){
+  if(Array.isArray(speeds) && speeds.length===2 && speeds.every(Number.isFinite))
+    speedFields().forEach((field,i)=>field.value=speeds[i].toFixed(2));
+}
+window.addEventListener("message",ev=>{
+  if(ev.source!==window.parent || ev.origin!=="http://127.0.0.1:18088" ||
+     ev.data?.type!=="m20-cruise" || window.parent===window || state.live?.patrol)return;
+  setSpeeds(ev.data.speeds);
+});
+
 async function onPrimaryExecute() {
   if (state.execInFlight) return;
   state.execInFlight = true;
@@ -2218,16 +2129,16 @@ async function onPrimaryExecute() {
       if (state.waypoints.length < 2) {
         return showToast("请先生成完整 Mode 3 路径再启动闭环仿真", true);
       }
-      const sf = parseFloat(document.getElementById("simSpeedFlat").value) || 0.55;
-      const ss = parseFloat(document.getElementById("simSpeedStair").value) || 0.40;
+      const [sf,ss]=currentSpeeds();
       const res = await apiPost("/api/sim/start", {
-        waypoints: state.waypoints,
+        waypoints: state.waypoints,checkpoints:state.checkpoints,
         speed_flat: sf,
         speed_stair: ss,
         hz: 20.0,
       });
       if (!res || !res.ok) return showToast((res && res.error) || "启动仿真失败", true);
       state.sim = res.sim || {};
+      state.canResumeSim=true;
       state.estopActive = false;
       document.getElementById("btnClearEstop").style.display = "none";
       updateTopbarTelemetry();
@@ -2246,27 +2157,36 @@ async function onPrimaryExecute() {
       if (!bridge?.dryrun && (bridge?.usage_mode!==1 || !bridge?.control_session)) {
         return showToast("请用遥控器切至导航模式，确认定位与底盘状态后重新执行。",true);
       }
-      const res = await apiPost("/api/publish_path", { waypoints: state.waypoints,
+      const res = await apiPost("/api/publish_path", { waypoints: state.waypoints, speeds:currentSpeeds(), ...itinerary(),
         control_session:bridge.control_session || "",reference_id:state.referenceId || undefined });
       if (!res || !res.ok) return showToast((res && res.error) || "下发实机失败", true);
+      state.freshPlan=false;
       const warnStr = (res.warnings && res.warnings.length) ? ` ⚠ ${res.warnings.join("；")}` : "";
       showToast(`已下发 ${res.published_points} 个航点至 /initial_path (订阅=${res.subscribers})${warnStr}`, !!(res.warnings && res.warnings.length));
     }
   } catch (err) {
-    showToast("开始执行请求失败（请检查网络连接或后端服务）: " + err, true);
+    showToast(err.message||"开始执行请求失败，请检查连接", true);
   } finally {
     state.execInFlight = false;
     updateExecutionUI();
   }
 }
 
+async function toggleSimPause(){
+  if(state.sim?.running)return stopSimulation(false);
+  if(!state.canResumeSim)return;
+  const res=await apiPost("/api/sim/resume",{map_id:state.mapId});
+  if(!res.ok)return showToast(res.error,true);
+  state.sim=res.sim;
+  updateExecutionUI();
+}
 async function stopSimulation(reset = false) {
   const res = await apiPost("/api/sim/stop", { reset });
   if (res && res.ok) {
     state.sim = res.sim || {};
     if(state.runMode==="real") {
       const key=robotAnchor()?.map(v=>v.toFixed(2)).join(",")||"";
-      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();updateStartGoalText();}
+      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();}
     }
     updateExecutionUI();
     updateTopbarTelemetry();
@@ -2302,7 +2222,7 @@ async function setEstop(active) {
 function updateTopbarTelemetry() {
   const isSim = state.runMode === "sim";
   const src = isSim ? (state.sim || {}) : (state.live || {});
-  const rp = isSim ? (src.robot_pose || null) : (src.odom_alive ? (src.robot_pose || null) : null);
+  const rp = getActiveRobotPose();
   const bs = !isSim ? (src.bridge_status || null) : null;
 
   // 位姿
@@ -2313,8 +2233,7 @@ function updateTopbarTelemetry() {
     ? (diverged
         ? `⚠越界(${rp.x.toFixed(0)}, ${rp.y.toFixed(0)}, ${rp.z.toFixed(0)})m`
         : `(${rp.x.toFixed(2)}, ${rp.y.toFixed(2)}, ${rp.z.toFixed(2)}) m`)
-    : (isSim ? "(待命)" : (state.online ? "等待 /lio/odom" : "离线"));
-  updateRobotLocatePill();
+    : (isSim ? "(待命)" : (state.online ? (state.poseSeed ? "初值待核实" : "等待定位") : "离线"));
 
   // 步态 & 限速 & 状态
   const estop = state.estopActive || !!(src.estop) || !!(bs && (bs.editor_estop || bs.hard_estop || bs.soft_estop));
@@ -2332,13 +2251,14 @@ function updateTopbarTelemetry() {
       "ROUGH": "连续起伏 · 楼梯步态",
       "GOAL REACHED": "已到达终点 (REACHED)",
       "PAUSED": "已暂停 (PAUSED)",
+      "CHECKPOINT":"检查点已停稳，请点继续",
       "E-STOP": "急停触发 (E-STOP)",
       "IDLE": "平层待命 (IDLE)",
     };
     document.getElementById("tbStatus").textContent = zhMap[mSt] || mSt;
   } else {
     document.getElementById("tbGait").textContent = bs
-      ? `${bs.active_gait_name || "步态未确认"} (RL=${bs.motion_state ?? "--"})${Number.isFinite(bs.reported_height) ? ` · 高度反馈 ${bs.reported_height.toFixed(3)}` : ""}`
+      ? `${bs.active_gait_name || "步态未确认"} (RL=${bs.motion_state ?? "--"})${Number.isFinite(bs.reported_height) ? ` · 高度反馈 ${(bs.reported_height*100).toFixed(1)} cm` : ""}`
       : "等待步态反馈";
     const lims = (bs && bs.limits) ? bs.limits : [0.55, 0.35, 0.55];
     document.getElementById("tbLimits").textContent = `${lims.slice(0, 2).map(v => Number(v).toFixed(2)).join(" / ")} m/s · ${Number(lims[2]).toFixed(2)} rad/s`;
@@ -2354,19 +2274,28 @@ function updateTopbarTelemetry() {
       ODOM_LOST: "定位中断，已停止本次任务",
       BLOCKED: "无安全通路，请重新选点",
       CONTROL_LOST: "已取消巡检 · 核对当前起点后重新执行"
-    })[src.route_status];
+    })[src.patrol?.phase||src.route_status];
     document.getElementById("tbStatus").textContent = estop
       ? "急停触发 (E-STOP)"
       : bs?.guard_reason==="manual_override"
         ? "遥控器接管 · 自动巡检已禁用"
       : bs?.guard_reason==="aos_status_timeout"
         ? "模式反馈中断 · 禁止自动执行"
+      : isStandby()
+        ? "仅定位 · 未接管底盘"
+      : src.patrol?.phase==="PAUSED"?"巡检已暂停"
+      : src.patrol?.phase==="CHECKPOINT"?"检查点已停稳"
+      : src.patrol?.phase==="SETTLING"?"到点等待停稳"
+      : bs?.waiting_for_route && !bs.guard_reason
+        ? "已接管 · 等待开始巡检"
       : bs?.control_interrupted
         ? "旧任务已取消 · 核对起点后重新执行"
+      : latchedReason(bs)
+        ? "已锁止 · "+latchedReason(bs)
       : (bs && bs.guard_reason)
-        ? (bs.guard_reason === "clock_step_restart" ? "时钟跳变已停车 · 核对时间并重启定位与规划" : "保护停车 · " + bs.guard_reason)
+        ? stopText(bs.guard_reason)
       : (bs && bs.estop_wait_new_path)
-        ? "已锁止，请核查后重新下发路线"
+        ? "已锁止 · 核对位姿与路线"
       : outcome
         ? (bs && bs.dryrun ? "空跑 · " : "") + outcome
       : (bs && bs.awaiting_spline)
@@ -2413,18 +2342,21 @@ function updateTopbarTelemetry() {
     document.getElementById("egoReplan").textContent = `${src.replan_count ?? 0}`;
     document.getElementById("egoErr").textContent = `${Number(src.tracking_error_3d || 0).toFixed(2)} m`;
     const totalLen = state.cumS.length ? state.cumS[state.cumS.length - 1] : 0;
-    const rem = src.robot_pose ? (src.dist_to_goal ?? 0) : totalLen;
+    const rem = src.patrol?.remaining ?? (src.robot_pose ? (src.dist_to_goal ?? 0) : totalLen);
     document.getElementById("egoDist").textContent = rem > 0 || src.robot_pose ? `${Number(rem).toFixed(2)} m` : "-- m";
   } else {
-    const ms = estop ? "E-STOP" : (inStair ? "STAIR CLIMB" : (state.online && rp ? "FLAT CRUISE" : "IDLE"));
+    const ms = estop ? "E-STOP" : isStandby() || bs?.waiting_for_route ? "IDLE"
+      : latchedReason(bs) ? "已锁止" : bs?.guard_reason || bs?.estop_wait_new_path ? "已停车"
+      : !state.online || !rp || !["TRACKING","REOBSERVING"].includes(src.patrol?.phase) ? "IDLE"
+      : inStair ? "STAIR CLIMB" : "FLAT CRUISE";
     stBadge.textContent = ms;
     stBadge.className = "state-badge " + (
-      ms === "E-STOP" ? "st-estop" : ms === "STAIR CLIMB" ? "st-stair" : ms === "IDLE" ? "st-idle" : "st-flat"
+      ms === "E-STOP" || ms === "已锁止" ? "st-estop" : ms === "STAIR CLIMB" ? "st-stair" : ms === "FLAT CRUISE" ? "st-flat" : "st-idle"
     );
     const cmd = (bs && bs.cmd_out) || [0, 0, 0];
     document.getElementById("egoVel").textContent = `${Number(cmd[0] || 0).toFixed(2)} m/s | ω ${Number(cmd[2] || 0) >= 0 ? "+" : ""}${Number(cmd[2] || 0).toFixed(2)}`;
     document.getElementById("egoReplan").textContent = "--";
-    document.getElementById("egoErr").textContent = rp ? "0.02 m" : "--";
+    document.getElementById("egoErr").textContent = rp && Number.isFinite(src.tracking_error_3d) ? src.tracking_error_3d.toFixed(2)+" m" : "--";
     if (rp && state.waypoints.length) {
       const end = state.waypoints[state.waypoints.length - 1];
       const d = Math.hypot(end[0] - rp.x, end[1] - rp.y, end[2] - (rp.z - state.bodyHeight));
@@ -2433,27 +2365,12 @@ function updateTopbarTelemetry() {
       document.getElementById("egoDist").textContent = "-- m";
     }
   }
-  updateStartGoalText();
+
 }
 
 // ==============================================================================
 // 9. 楼层切换与 3D 全图 (RViz View) 切换
 // ==============================================================================
-async function switchToFloor(layerId) {
-  rvizCanvas.parentElement.classList.remove("solid-view");
-  state.viewMode = "2d";
-  state.activeLayerId = layerId;
-  state.slice = {};
-  drawMap();
-  mapCanvas.style.display = "block";
-  rvizCanvas.style.display = "none";
-  document.getElementById("toolBar2D").style.display = "inline-flex";
-  document.getElementById("toolBar3D").classList.remove("show");
-  renderFloorUI();
-  await loadMapSlice();
-  resetView();
-}
-
 let modelRequest = 0, modelDebounce;
 const control3D = id => document.getElementById(id);
 function queueModelCut() {
@@ -2473,14 +2390,35 @@ async function switchTo3DView() {
   const scope = control3D("view3DScope");
   scope.replaceChildren(new Option("整栋建筑", "all"));
   for (const f of state.floors) scope.add(new Option(floorTag(f)+" · 单层", "floor:"+f.id));
-  for (const z of state.stairwellZones) scope.add(new Option("楼梯 · "+(z.label || z.name || z.id), "zone:"+z.id));
+  scope.style.display=state.floors.length>1?"":"none";
   const f = floorById(state.activeLayerId);
-  scope.value = f ? "floor:"+f.id : "all";
+  scope.value = state.floors.length>1 && f ? "floor:"+f.id : "all";
   renderFloorUI();
   resizeCanvases();
   await refreshModel(true);
 }
 
+function changeLevel(manual){
+  const scope=control3D("view3DScope").value;
+  if(manual && state.followRobot)setFollow(false);
+  const selected=state.floors.find(f=>scope==="floor:"+f.id);
+  if(selected){
+    state.activeLayerId=selected.id;
+    loadMapSlice().catch(()=>{});
+  }
+  control3D("pctCeiling").value=100;
+  // Do not clear the first tap or replace a route when changing the display level.
+  return refreshModel(manual);
+}
+function followLevel(){
+  const p=robotAnchor(),scope=control3D("view3DScope");
+  if(!state.followRobot || !p || state.floors.length<2 || scope.value==="all")return;
+  const floor=findNearestFloorByZ(p[2]);
+  if(floor && Math.abs(p[2]-floor.z_floor)<.65 && scope.value!=="floor:"+floor.id){
+    scope.value="floor:"+floor.id;
+    changeLevel(false);
+  }
+}
 // Display filters only. Planning and collision tests use the full PCD.
 function previewSection() {
   const scope = control3D("view3DScope").value;
@@ -2494,6 +2432,7 @@ function previewSection() {
   const lo = zone && floorById(zone.from_floor);
   const hi = zone && floorById(zone.to_floor);
   const upper = floor && floors[floors.indexOf(floor)+1];
+  const band = floor && getFloorVoronoiBand(floor.id);
   const path = zone?.auto_path || [];
   const focusFlight = cut && path.length>1 && control3D("view3DStyle").value==="solid" && control3D("prune3D").checked;
   const accepts = (x,y,z,overlay=false) => {
@@ -2516,9 +2455,10 @@ function previewSection() {
     }
     if (floor) {
       const top = upper ? upper.z_floor-.25 : Infinity;
-      return z >= floor.z_floor-.20 && z <= Math.min(top, floor.z_floor+(cut ? (overlay ? Math.max(height,1.) : height) : Infinity));
+      return z >= band.lo && z <= Math.min(top, floor.z_floor+(cut ? (overlay ? Math.max(height,1.) : height) : Infinity));
     }
     if (!cut || !floors.length || overlay) return true;
+    if(floors.length===1)return z>=floors[0].z_floor-.45 && z<=floors[0].z_floor+height;
     if (floors.some(f => z>=f.z_floor-.18 && z<=f.z_floor+height)) return true;
     // Keep the flight between adjacent storeys even when the walls are cropped.
     return state.stairwellZones.some(r => inside(x,y,z,r) &&
@@ -2766,7 +2706,7 @@ async function refreshModel(fit) {
   const isGround=control3D("view3DStyle").value==="pct";
   control3D("pctOptions").hidden=!isGround;
   control3D("pickOptions").hidden=!isGround && control3D("view3DStyle").value!=="solid";
-  control3D("view3DScope").style.display=isGround?"none":"";
+  control3D("view3DScope").style.display=state.floors.length>1?"":"none";
   control3D("pctHover").style.display="none";
   if(isGround) {
     for(const key of ["cutHeight","cutRoof","prune3D"])control3D(key).parentElement.style.display="none";
@@ -2917,17 +2857,14 @@ async function onMapSelected() {
   ++modelRequest;
   state.sim = {};
   state.realTrail = [];
+  state.poseSeed = null;
   state.activeLayerId = state.floors[0] ? state.floors[0].id : "all";
   clearRoute();
   renderFloorUI();
   updateExecutionUI();
   updateTopbarTelemetry();
-  if (state.viewMode === "3d") {
-    await switchTo3DView();
-  } else {
-    await loadMapSlice();
-    resetView();
-  }
+  await switchTo3DView();
+  loadMapSlice().catch(()=>{}); // Local monitor fallback, never a separate map tab.
   showToast(`地图加载完成：${(res.num_points || 0).toLocaleString()} 点 · ${state.floors.length} 层`);
 }
 
@@ -3273,9 +3210,18 @@ function drawMap() {
       drawTagMarker(state.virtualStart[0], state.virtualStart[1], "#10B981", "起点");
     }
   }
-  updateRobotLocatePill();
 
   // 8.5) 实机重定位拖拽朝向预览箭头（带清晰机身轮廓与车头角度标签，避免误拖错方向）
+  if(state.runMode==="real" && state.poseSeed){
+    const {point:[x,y],yaw}=state.poseSeed;
+    const [a,b]=worldToScreen(x,y),[c,d]=worldToScreen(x+Math.cos(yaw),y+Math.sin(yaw));
+    const angle=Math.atan2(d-b,c-a);
+    mapCtx.save();
+    mapCtx.translate(a,b);mapCtx.fillStyle=mapCtx.strokeStyle="#ad4c0a";
+    mapCtx.fillText("初值 · 待核实",-28,-20);mapCtx.rotate(angle);mapCtx.lineWidth=3;
+    mapCtx.beginPath();mapCtx.arc(0,0,7,0,Math.PI*2);mapCtx.moveTo(0,0);mapCtx.lineTo(36,0);
+    mapCtx.lineTo(28,-5);mapCtx.moveTo(36,0);mapCtx.lineTo(28,5);mapCtx.stroke();mapCtx.restore();
+  }
   if (state.poseDragging && state.poseStartWorld && state.poseDragWorld) {
     const [x0, y0] = worldToScreen(state.poseStartWorld[0], state.poseStartWorld[1]);
     const [x1, y1] = worldToScreen(state.poseDragWorld[0], state.poseDragWorld[1]);
@@ -3636,7 +3582,7 @@ function groundComponent(data) {
 }
 
 // Surface tiles and context walls have separate geometry. Only tiles participate in picking.
-function groundModel(data, voxels, ceiling, component=null) {
+function groundModel(data, voxels, ceiling, component=null, band=null) {
   const pts=[], cols=[], centers=[], wallPts=[], wallCols=[], columns=new Map();
   const connected=[],pickedZ=[],patches=[],levels=[];
   let visible=0,flat=0;
@@ -3650,6 +3596,7 @@ function groundModel(data, voxels, ceiling, component=null) {
   }
   for(let i=0;i<data.length;i+=5) {
     const x=data[i],y=data[i+1],z=fitted?state.floorZ[i/5]:data[i+2];
+    if(band && (data[i+2]<band.lo || data[i+2]>=band.hi))continue;
     const same=component===null || data[i+3]===component;
     if(same){low=Math.min(low,z);high=Math.max(high,z);}
     if(data[i+2]>ceiling || !data[i+4]) continue;
@@ -3772,21 +3719,29 @@ async function showGround(seq,fit) {
   await loadGroundMesh(seq);
   if(seq!==modelRequest || state.viewMode!=="3d")return;
   const data=state.meshData,walls=control3D("pctWalls").checked;
+  const floor=previewSection().floor;
+  const band=floor?getFloorVoronoiBand(floor.id):null;
+  const inLevel=z=>!band || z>=band.lo && z<band.hi;
   if(walls && !state.voxels3d) {
     const result=await apiGet("/api/pointcloud_3d?solid=1");
     if(seq!==modelRequest)return;
     state.voxels3d=result;
   }
   let min=Infinity,max=-Infinity;
-  for(let i=0;i<data.length;i+=5) if(data[i+4]) {
+  for(let i=0;i<data.length;i+=5) if(data[i+4] && inLevel(data[i+2])) {
     min=Math.min(min,data[i+2]);max=Math.max(max,data[i+2]);
   }
   const cut=min+(max-min)*Number(slider.value)/100+.00001;
   control3D("pctLevel").textContent=slider.value==="100"?"全高":cut.toFixed(1)+" m";
-  const model=groundModel(data,walls?state.voxels3d:null,cut,groundComponent(data));
-  if(!model) throw new Error("当前范围没有可选地面");
+  const model=groundModel(data,walls?state.voxels3d:null,cut,groundComponent(data),band);
+  if(!model){
+    rvizEngine.section={floor,accepts:()=>false};
+    rvizEngine.setPointCloud({xyz:new Float32Array(0)});
+    rvizEngine.render();
+    throw new Error("当前楼层没有可选地面，请切换楼层或选择整栋建筑");
+  }
   model.cut=cut;
-  rvizEngine.section={accepts:(x,y,z)=>slider.value==="100"||z<=cut+.17};
+  rvizEngine.section={floor,accepts:(x,y,z)=>inLevel(z)&&(slider.value==="100"||z<=cut+.17)};
   rvizEngine.setPointCloud(model);
   if(fit)rvizEngine.resetCamera();else rvizEngine.render();
   const legend=model.fitted && state.patches?
@@ -3799,6 +3754,9 @@ async function showGround(seq,fit) {
 
 function canPick() {
   const cloud=rvizEngine.cloud,style=control3D("view3DStyle").value;
+  const scope=control3D("view3DScope").value;
+  const shown=rvizEngine.section?.floor;
+  if(scope!==(shown?"floor:"+shown.id:"all"))return false;
   return state.viewMode==="3d" && !!state.meshData &&
     ((style==="pct" && cloud?.pct) || (style==="solid" && cloud?.pickable));
 }
@@ -3820,28 +3778,79 @@ function groundHit(e, details=null) {
   }
   if(hit===null)return null;
   if(details) {
+    details.xy=[x,y];
     const component=rvizEngine.cloud.pct?rvizEngine.cloud.component:groundComponent(mesh);
     details.disconnected=component!==null && mesh[hit+3]!==component;
   }
   return [mesh[hit],mesh[hit+1],mesh[hit+2]].map(v=>Number(v.toFixed(4)));
 }
 
+function setFollow(on){
+  state.followRobot=on;
+  const btn=document.getElementById("followRobot");
+  btn.setAttribute("aria-pressed",String(on));
+  btn.textContent=on?"跟随中":"跟随机器狗";
+  if(on){
+    followLevel();
+    if(!robotAnchor())showToast("收到定位后自动跟随");
+    rvizEngine.render();
+  }
+}
 function paintPins(engine) {
   const pins=control3D("pctPins");
   pins.replaceChildren();
   if(!canPick())return;
   const {mvp:m}=engine._buildMVP(engine.canvas.width/engine.canvas.height);
-  const pts=[...(robotAnchor()||state.virtualStart?[robotAnchor()||state.virtualStart]:[]),...state.pctPoints];
+  const anchor=robotAnchor();
+  if(state.runMode==="real" && (state.poseSeed || anchor)){
+    const [x,y,z]=state.poseSeed?.point || anchor;
+    const yaw=state.poseSeed?.yaw ?? state.live.robot_pose.yaw ?? 0;
+    const seed=document.createElement("div"),arrow=document.createElement("i"),label=document.createElement("b");
+    seed.className=state.poseSeed ? "pose-seed" : "live-heading";
+    seed.style.left=(50+50*(m[0]*x+m[4]*y+m[8]*z+m[12]))+"%";
+    seed.style.top=(50-50*(m[1]*x+m[5]*y+m[9]*z+m[13]))+"%";
+    const [right,up]=engine.axes(),dx=Math.cos(yaw),dy=Math.sin(yaw);
+    arrow.style.transform="rotate("+Math.atan2(-dx*up[0]-dy*up[1],dx*right[0]+dy*right[1])+"rad)";
+    seed.append(arrow);
+    if(state.poseSeed){
+      label.textContent="初值 "+Math.round(yaw*180/Math.PI)+"° · 待核实";
+      seed.append(label);
+    }else seed.setAttribute("aria-label","实机朝向 "+Math.round(yaw*180/Math.PI)+"°");
+    if(engine.section.accepts(x,y,z))pins.append(seed);
+  }
+  const start=anchor||state.virtualStart;
+  const pts=[...(start?[start]:[]),...state.pctPoints];
   if(!state.pctPoints.length && state.waypoints.length)pts.splice(0,pts.length,state.waypoints[0],state.waypoints.at(-1));
-  pts.forEach(([x,y,z],i)=>{
-    if(!engine.section.accepts(x,y,z))return;
+  const pinWidth=pins.clientWidth,pinHeight=pins.clientHeight;
+  pts.forEach((tap,i)=>{
+    const [x,y]=tapPositions.get(tap)||tap, z=tap[2];
+    if(!engine.section.accepts(...tap.slice(0,3)))return;
     const w=m[3]*x+m[7]*y+m[11]*z+m[15];
     if(w<=.2)return;
+    if(i===0 && anchor && Math.hypot(x-anchor[0],y-anchor[1]) < 24*engine.pixelSize())return;
     const pin=document.createElement("span");
-    pin.textContent=i===0 && state.runMode==="real" && !state.waypoints.length && robotAnchor()?"狗":
-      i===0 && (state.runMode==="sim" || robotAnchor() || state.waypoints.length)?"起":i===pts.length-1?"终":String(i);
+    pin.textContent=i===0 && (state.runMode==="sim" || anchor || state.waypoints.length)?"起":i===pts.length-1?"终":String(i);
+    pin.className=pin.textContent==="起"?"start":pin.textContent==="终"?"goal":"";
+    if(!pin.className && state.stopTargets.has(pts[i])){pin.textContent="停";pin.className="checkpoint";}
     pin.style.left=(50+50*(m[0]*x+m[4]*y+m[8]*z+m[12])/w)+"%";
     pin.style.top=(50-50*(m[1]*x+m[5]*y+m[9]*z+m[13])/w)+"%";
+    pin.setAttribute("aria-label",({起:"起点",终:"终点",停:"停车检查点"})[pin.textContent]||"途经点 "+i);
+    // Centering may move a via. Draw a small tether only when the true visit
+    // would fall outside the pin. The route itself never moves with the icon.
+    const visit=plannedVisit(tap,i,pts.length);
+    if(state.waypoints.length && engine.section.accepts(...visit.slice(0,3))){
+      const dx=visit[0]-x,dy=visit[1]-y;
+      const sx=(m[0]*dx+m[4]*dy)*pinWidth/2;
+      const sy=-(m[1]*dx+m[5]*dy)*pinHeight/2;
+      const distance=Math.hypot(sx,sy);
+      if(distance>15){
+        const tether=document.createElement("i");
+        tether.className="visit-offset";
+        Object.assign(tether.style,{left:pin.style.left,top:pin.style.top,width:distance+"px",
+          transform:"rotate("+Math.atan2(sy,sx)+"rad)"});
+        pins.prepend(tether);
+      }
+    }
     pins.append(pin);
   });
 }
@@ -4057,7 +4066,17 @@ class Rviz3DEngine {
   _collectDynamicLines() {
     const pos = [], col = [];
     const pushSeg = (a, b, c) => {
-      if (!show(a) && !show(b)) return;
+      const visibleA=show(a),visibleB=show(b);
+      if(!visibleA && !visibleB)return;
+      // End a cross-storey segment at the cut, rather than on a hidden floor.
+      if(visibleA!==visibleB){
+        let inside=visibleA?a:b,outside=visibleA?b:a;
+        for(let i=0;i<10;i++){
+          const mid=inside.map((v,k)=>(v+outside[k])*.5);
+          if(show(mid))inside=mid;else outside=mid;
+        }
+        if(visibleA)b=inside;else a=inside;
+      }
       pos.push(a[0], a[1], a[2], b[0], b[1], b[2]);
       col.push(c[0], c[1], c[2], c[0], c[1], c[2]);
     };
@@ -4138,6 +4157,9 @@ class Rviz3DEngine {
   render() {
     if (state.viewMode !== "3d") return;
     this.initRenderer();
+    if(state.followRobot && state.runMode==="real" && !this.dragging && robotAnchor()){
+      this.cam.target=robotAnchor().slice();
+    }
     paintPins(this);
     const w = this.canvas.width, h = this.canvas.height;
     if (!w || !h) return;
@@ -4225,7 +4247,7 @@ class Rviz3DEngine {
 
       // 3) 关键航点与楼梯口 3D 发光球点
       const mkPos = [], mkCol = [];
-      if (state.waypoints.length >= 2) {
+      if (!canPick() && state.waypoints.length >= 2) {
         const s0 = state.waypoints[0], s1 = state.waypoints[state.waypoints.length - 1];
         if (this.section?.accepts(...s0.slice(0,3),true)) { mkPos.push(s0[0], s0[1], s0[2] + 0.25); mkCol.push(0.06, 0.72, 0.50); }
         if (this.section?.accepts(...s1.slice(0,3),true)) { mkPos.push(s1[0], s1[1], s1[2] + 0.25); mkCol.push(0.86, 0.15, 0.15); }
@@ -4382,6 +4404,7 @@ class Rviz3DEngine {
         this.cam.yaw-=dx*.008;
         this.cam.pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,this.cam.pitch+dy*.008));
       } else {
+        if(state.followRobot)setFollow(false);
         const shift=this.offset(dx,dy);
         this.cam.target=this.cam.target.map((v,k)=>v-shift[k]);
       }
@@ -4404,8 +4427,9 @@ class Rviz3DEngine {
         Math.hypot(e.clientX-this.clickStart[0],e.clientY-this.clickStart[1])<=4;
       this.dragging=null;
       if(!click || !canPick())return;
-      const p=groundHit(e);
+      const hit={},p=groundHit(e,hit);
       if(!p)return showToast("请点在实色地面上");
+      tapPositions.set(p,hit.xy);
       selectPoint(p,state.tool).catch(err=>showToast(err.message,true));
     });
     this.canvas.addEventListener("wheel", e => {
@@ -4454,6 +4478,8 @@ async function showTrackCheck() {
   } catch(err) { if(id===state.mapId)box.textContent=err.message; }
 }
 async function focusSelection(pts=state.waypoints.length ? state.waypoints : state.pctPoints){
+  if(state.followRobot)setFollow(false);
+  if(!pts.length && state.poseSeed)pts=[state.poseSeed.point];
   if(!pts.length && robotAnchor())pts=[robotAnchor()];
   if(!pts.length)return showToast("先选一个地面点或载入路线");
   if(!canPick())return;
@@ -4482,6 +4508,7 @@ async function openOfflinePreview() {
   await focusSelection();
 }
 function reset3DCamera() {
+  if(state.followRobot)setFollow(false);
   if(rvizEngine.cloud?.pct){control3D("pctCeiling").value=100;refreshModel(true);}
   else rvizEngine.resetCamera();
 }
@@ -4727,9 +4754,23 @@ async function pollLiveTick() {
     state.online = !!res.online;
     state.live = res.live || {};
     state.sim = res.sim || {};
+    if(state.poseSeed && state.poseSeed.map!==state.mapId)state.poseSeed=null;
+    if(state.poseSeed && state.live.odom_alive && state.live.robot_pose && !isLivePoseDiverged() && !state.live.odom_drifting && performance.now()-state.poseSeed.time>1500) {
+      state.poseSeed=null;
+      showToast("已收到实机定位");
+    }
+    if(state.online && window.parent!==window){
+      const b=state.live.bridge_status||{};
+      window.parent.postMessage({type:"m20-telemetry",located:!!robotAnchor(),alive:!!state.live.bridge_alive,
+        battery:[b.battery_left,b.battery_right],motion:b.motion_state,gait:b.active_gait_name,velocity:b.measured_vel,
+        height:b.reported_height,fresh:b.motion_fresh,stationary:b.stationary,
+        stop:!!(b.soft_estop||b.hard_estop||b.editor_estop||state.live.editor_estop),
+        id:b.chassis_id,claimed:b.chassis_claimed,usage:b.usage_mode,dryrun:b.dryrun},"http://127.0.0.1:18088");
+    }
 
     // 记录实机历史拖尾（重定位跳变 > 1.2m 时自动清空旧拖尾，避免画出横跨地图的绿直线）
-    if (state.live.robot_pose) {
+    if (robotAnchor()) {
+      followLevel();
       const rp = state.live.robot_pose;
       const pt = [rp.x, rp.y, rp.z - state.bodyHeight];
       const last = state.realTrail[state.realTrail.length - 1];
@@ -4744,7 +4785,7 @@ async function pollLiveTick() {
 
     if(state.runMode==="real") {
       const key=robotAnchor()?.map(v=>v.toFixed(2)).join(",")||"";
-      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();updateStartGoalText();}
+      if(key!==state.lastPoseKey){state.lastPoseKey=key;renderSelection();}
     }
     updateExecutionUI();
     updateTopbarTelemetry();
@@ -4763,6 +4804,8 @@ async function init() {
   const st = await apiGet("/api/state");
   state.online = !!st.online;
   state.runMode = state.online ? "real" : "sim";
+  if(state.online && window.parent!==window)
+    window.parent.postMessage({type:"m20-cruise-ready"},"http://127.0.0.1:18088");
   state.bodyHeight = st.body_height || 0.50;
   state.floors = st.floors || [];
   state.storyHeights = st.story_heights || [];
@@ -4794,14 +4837,23 @@ async function init() {
     applyNewWaypoints(st.initial_waypoints, null, val);
   }
 
-  await loadMapSlice();
   resizeCanvases();
-  resetView();
-  if(st.num_points){await switchTo3DView();await openOfflinePreview();}
+  if(st.num_points){
+    await switchTo3DView();
+    loadMapSlice().catch(()=>{});
+    await openOfflinePreview();
+  }
 
   // 高频轻量闭环轮询 (~12.5 Hz 仿真流 / 在线 ROS 2 实时遥测)
   setInterval(pollLiveTick, 80);
   if(!state.waypoints.length)renderValidationBanner();
+  if(state.online && state.live?.patrol && !location.hash.startsWith("#reference=")){
+    const detail=(await apiGet("/api/patrol")).patrol;
+    if(detail && detail.phase!=="REACHED"){
+      applyNewWaypoints(detail.waypoints,null,null,detail);
+      renderSelection();
+    }
+  }
   await receiveDesktopReference();
 }
 

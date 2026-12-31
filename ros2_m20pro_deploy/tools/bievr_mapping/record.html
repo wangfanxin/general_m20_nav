@@ -93,8 +93,8 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
   <section id="control">
     <div class="bar"><h2 id="task">新建任务</h2><span id="phase" class="badge">待机</span></div>
     <div id="form">
-     <div class="switch"><button id="new" class="chosen">实时录制</button><button id="old">从录包重建</button></div>
-     <label id="source" hidden>机载原始录包<select id="bag"></select></label>
+     <label><input type="checkbox" id="keepBag" checked>建图完成后保留原始包</label>
+     <p>开始时暂停原厂规划。取消保留仅在新图校验通过后清理本次录包。</p>
      <label>地图名称<input type="text" id="name" autocomplete="off" maxlength="80" spellcheck="false"></label>
      <button class="primary wide" id="start" disabled>开始录制</button>
     </div>
@@ -124,6 +124,9 @@ aside .switch{margin-top:14px}.wide{width:100%;margin-top:14px;padding:10px}
     <label class="line" for="nosRemember">本机单独记住 NOS 密码 <input id="nosRemember" type="checkbox" checked></label>
    </section>
    <section>
+    <details id="library"><summary>地图和录制包</summary><div id="files"></div></details>
+  </section>
+  <section>
     <div class="bar"><h2>重访检查</h2><b id="overlap">待重访</b></div>
     <p id="hint">橙色扫描与旧墙线明显错开时，请检查重影。空白表示当前切片没有回波，不代表可通行。</p>
     <div class="line">IMU 间隔 &gt; 25 ms <b id="imuGaps">—</b></div>
@@ -311,13 +314,13 @@ for(const id of ['walls','scan','route','added','slice'])el(id).oninput=draw;
 new ResizeObserver(resize).observe(el('viewport'));
 
 const phases={starting:'启动中',recording:'录制中',closing:'正在封包',rebuilding:'正在建图',checking:'校验中',done:'已保存',error:'任务中断'};
-let state={},online=false,replay=false,busy='',timer=0,warning='',lastUpdate=0,lagging=false;
+let state={},online=false,busy='',timer=0,warning='',lastUpdate=0,lagging=false;
 const recording=(s=state)=>['starting','recording'].includes(s.phase);
 const active=(s=state)=>recording(s)||['closing','rebuilding','checking'].includes(s.phase);
 // GOS keeps the most recent completed job in current.json, even after reboot.
 // Only a job seen running here should present a completion card on this page.
-function standby({available,free_gib,bags,login_warning,sync_error,track_warning}){
-  return {phase:'idle',available,free_gib,bags,login_warning,sync_error,track_warning};
+function standby({available,free_gib,library,login_warning,sync_error,track_warning}){
+  return {phase:'idle',available,free_gib,library,login_warning,sync_error,track_warning};
 }
 function receiveTask(next,action){
   const observed=next.id && (next.id===state.id || action==='start' || action==='rebuild');
@@ -338,6 +341,35 @@ function diskBudget(s){
   // capture.py closes the bag below 3 GiB. Only use a live, stable sample.
   if(s.phase!=='recording'||!s.ready||!(s.elapsed>=10)||!(s.bytes>0)||!Number.isFinite(s.free_gib))return null;
   return Math.floor(Math.max(0,s.free_gib-3)*2**30*s.elapsed/s.bytes);
+}
+function renderLibrary(items,disabled){
+  const box=el('files');
+  const key=JSON.stringify([items,disabled]);
+  if(box.dataset.key===key)return;
+  box.dataset.key=key;
+  box.replaceChildren();
+  if(!items.length)box.textContent=online?'暂无可管理的文件':'连接后显示机载文件';
+  const count=items.filter(i=>i.kind==='map').length;
+  for(const item of items){
+    const map=item.kind==='map';
+    const title=document.createElement('p'),row=document.createElement('div'),btn=document.createElement('button');
+    title.textContent=(map?'地图 · ':'原包 · ')+item.name;
+    title.style.fontWeight='700';
+    row.className='line';
+    const desc=document.createElement('small');
+    desc.textContent=[item.time?new Date(item.time*1000).toLocaleString():'',
+      item.size!=null?(item.size/1048576).toFixed(1)+' MiB':'',
+      map?item.points.toLocaleString()+' 点':'',map?(item.local?'已同步':'待同步'):'机载'].filter(Boolean).join(' · ');
+    row.append(desc,btn);
+    btn.className='quiet';
+    btn.textContent=item.selected?'正在使用':map&&count<2?'唯一地图':'清理';
+    btn.disabled=disabled||!!item.selected||(map&&count<2);
+    btn.onclick=()=>{
+      const scope=map?'笔记本和机载的这张地图及定位附属文件':'机载的这份原始包';
+      if(confirm('永久清理'+scope+'？'+item.name))run('cleanup',{kind:item.kind,key:item.key,confirmed:true});
+    };
+    box.append(title,row);
+  }
 }
 function render(){
   const s=state,p=s.preview,flow=active(),copying=busy==='download',pending=busy && !['preview','status'].includes(busy);
@@ -360,18 +392,9 @@ function render(){
   label('phase',frozen&&flow?'状态待确认':phases[s.phase]||'待机');
   label('task',flow?'机载任务':'新建任务');
   el('form').hidden=flow;
-  el('source').hidden=!replay;
-  el('new').classList.toggle('chosen',!replay);el('old').classList.toggle('chosen',replay);
-  const bags=s.bags||[],menu=el('bag');
-  if(menu.dataset.key!==JSON.stringify(bags)){
-    const previous=menu.value;
-    menu.replaceChildren(...(bags.length?bags:[online?'未找到原始录包':'连接后读取录包']).map(v=>new Option(v,v)));
-    if(bags.includes(previous))menu.value=previous;
-    menu.dataset.key=JSON.stringify(bags);
-  }
-  menu.disabled=!bags.length||!!pending;
-  el('start').disabled=frozen||!!pending||!s.available||s.free_gib<(replay?2:4)||(replay&&!bags.length);
-  label('start',replay?'开始重建':'开始录制');
+  el('start').disabled=frozen||!!pending||!s.available||s.free_gib<4;
+  label('start',busy==='start'?'正在暂停原厂规划并启动录制…':'开始录制');
+  renderLibrary(s.library||[],frozen||flow||!!pending);
   el('current').hidden=!s.id;
   label('filename',s.file||s.name||'');
   el('stop').hidden=!recording();el('download').hidden=s.phase!=='done';
@@ -396,15 +419,14 @@ function render(){
   if(s.phase==='error')msg='机载录包目录 '+s.bag;
   label('detail',msg);
   let note=warning || s.login_warning || s.sync_error || s.track_warning || s.error || (online&&!s.available?'GOS 建图组件不完整。':'') ||
-    (online&&!flow && s.free_gib<(replay?2:4)?'空间不足，请先整理机载录包。':'') ||
+    (online&&!flow && s.free_gib<4?'空间不足，请先整理机载录包。':'') ||
     (s.low_disk?'空间不足，已自动结束采集。':'') || s.warning ||
     (recording()&&(s.live_error || (lagging?'预览更新超时，画面已冻结。':p?.age>3?'实时建图暂未更新，请检查传感器。':s.queued>=8?'积压 '+s.queued+' 帧，原包仍在保存。':''))) ||
     (budget!==null&&budget<=60?'预计剩余录制时间不超过 1 分钟，请尽快结束录制。可用空间低于 3 GiB 时会自动封包。':'') ||
     (p?.clipped?'预览已到体素上限，完整建图仍在继续。':'');
   label('alert',note||'');el('alert').hidden=!note;
   label('guide',busy==='connect'?'正在连接 GOS。首次使用请在 Windows 凭据窗口输入密码。':flow?
-    '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':replay?
-    '重建会保留原包和旧地图。':'跟随时尽量错开雷达视线。回程补扫无人遮挡的门口、拐角和楼梯平台。结束后优化回环，不会自动切换导航地图。');
+    '录包和建图均在狗上执行。断网后继续，重连可补齐预览。':'跟随时尽量错开雷达视线。回程补扫无人遮挡的门口、拐角和楼梯平台。结束后优化回环，不会自动切换导航地图。');
   label('mode',loaded?(frozen?'画面冻结 · 等待重连':recording()?(s.live_error||p?.age>3?'预览暂停':
     loaded<p?.voxels?'正在补齐历史点云':'BIEVR · 实时建图'):'录制轨迹 · 回环前'):'等待数据');
   label('emptyTitle',flow?(s.replay?'正在重建历史录包':'等待 BIEVR 输出'):s.phase==='done'?'地图已保存':'等待开始录制');
@@ -451,7 +473,7 @@ async function run(action,body={}){
       const previousFile=state.local_file;
       state=receiveTask(next,action);
       const changed=state.local_file && state.local_file!==previousFile;
-      if(changed || next.synced_maps?.length || action==='sync'){
+      if(changed || next.synced_maps?.length || action==='sync'||action==='cleanup'){
         await refreshMapList(false);
         if(next.synced_maps?.length)showToast('已同步到地图列表 · '+next.synced_maps.join('、'));
       }
@@ -489,19 +511,13 @@ view.addEventListener('viewchange',()=>{
     if(!busy)run('status');
   } else if(!active()) clearTimeout(timer);
 });
-el('new').onclick=()=>{dismissResult();replay=false;warning='';render()};
-el('old').onclick=()=>{dismissResult();replay=true;warning='';render()};
 el('name').placeholder=stamp();
 el('start').onclick=()=>{
   const name=el('name').value.trim()||el('name').placeholder;
   if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/.test(name)){
     warning='请用字母、数字或下划线开头，允许短横线和点。';render();return;
   }
-  if(replay){
-    if(confirm('确认当前没有导航任务，使用 '+el('bag').value+' 重建 '+name+'.pcd？'))
-      run('rebuild',{name,bag:el('bag').value});
-  }else if(confirm('在机器狗上录制 '+name+'？请确认无导航任务，保持静止至少 3 秒，等 BIEVR 就绪再移动。'))
-    run('start',{name});
+  run('start',{name,keep_bag:el('keepBag').checked,remember_nos:el('nosRemember').checked});
 };
 el('stop').onclick=()=>{
   if(confirm('结束 '+state.name+' 的录制并进行回环优化？'))run('stop',{id:state.id});

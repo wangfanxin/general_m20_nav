@@ -1,6 +1,7 @@
 """GOS launch prefix and /proc diagnostics. Works without ROS or psutil."""
 
 import os
+import json
 from pathlib import Path
 import signal
 import sys
@@ -55,10 +56,17 @@ def launch(argv, profile):
     # Restore the default before exec so ros2 bag can flush on map-stop.
     if name == "ros2 bag record":
         signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if name == "map_route_editor.py":
+        os.environ.pop("M20_IDLE_PLAN_CPU", None)
     role = ROLES.get(name)
     if role and profile != "off":
         allowed = os.sched_getaffinity(0)
-        target = pools(allowed, profile)[role]
+        plan = pools(allowed, profile)
+        target = plan[role]
+        # Only a pre-dispatch PCT request may share the planner core.
+        # HTTP, DDS, localization and control keep their normal masks.
+        if name == "map_route_editor.py" and profile == "split" and len(allowed) >= 8:
+            os.environ["M20_IDLE_PLAN_CPU"] = fmt(plan["planner"])
         if target != allowed:
             os.sched_setaffinity(0, target)
         current = os.sched_getaffinity(0)
@@ -85,6 +93,27 @@ def snapshot():
     return result
 
 
+def diagnostics(directory=Path("/ws/data/logs")):
+    start = time.monotonic()
+    before = snapshot()
+    time.sleep(.4)
+    after = snapshot()
+    ticks = max(1.,os.sysconf("SC_CLK_TCK") * (time.monotonic()-start))
+    procs = [dict(pid=k[0],name=k[1],cpu=round(100.*(v-before[k])/ticks,1) if k in before else None)
+             for k,v in sorted(after.items())]
+    logs = {}
+    for name in ("step1_nav.log","localizer_restart.log"):
+        path = directory/name
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as f:
+            f.seek(max(0,os.fstat(f.fileno()).st_size-512*1024))
+            lines = [x[:260] for x in f.read(512*1024).decode("utf-8","replace").splitlines()
+                     if x and "ddsi_udp_conn_write" not in x and "GET /api/" not in x]
+        logs[name]=lines[-35:]
+    return dict(processes=procs,logs=logs)
+
+
 def report(profile):
     allowed = os.sched_getaffinity(0)
     plan = pools(allowed, profile)
@@ -108,7 +137,9 @@ def report(profile):
             except OSError:
                 continue
         actual = " | ".join(sorted(set(map(fmt, masks)))) or "?"
-        mismatch = any(not m <= plan[ROLES[name]] for m in masks)
+        idle_plan = name == "map_route_editor.py" and profile == "split" and len(allowed) >= 8
+        mismatch = any(not m <= plan[ROLES[name]] and not (idle_plan and m == plan["planner"])
+                       for m in masks)
         usage = f"{100 * (total - before[key]) / ticks:.1f}" if key in before else "-"
         print(f"{pid:6} {usage:>6} {len(masks):5}  {actual:23} {name}"
               + ("  [outside planned CPUs]" if mismatch else ""))
@@ -120,6 +151,8 @@ if __name__ == "__main__":
     mode = os.environ.get("M20_CPU_PROFILE", "split")
     if sys.argv[1:] == ["--report"]:
         report(mode)
+    elif sys.argv[1:] == ["--diagnostics"]:
+        print(json.dumps(diagnostics(),ensure_ascii=False))
     elif len(sys.argv) > 1:
         launch(sys.argv[1:], mode)
     else:

@@ -40,8 +40,13 @@ def test_native_turn_and_repeatable_taps(tmp_path):
         assert np.allclose([r["waypoints"][0], r["waypoints"][-1]], order)
     cache, taps = desktop(tmp_path, "straight", 2.)
     taps.insert(1, (1.44, .12, -.50))
-    r = editor.plan_pct(cache, taps)
-    assert any(np.allclose(p,taps[1]) for p in r["waypoints"])
+    r = editor.plan_pct(cache, taps, stop_targets=[1])
+    assert r["checkpoints"] == r["via"]
+    np.testing.assert_allclose(r["waypoints"][r["via"][0]], taps[1])
+    moving = editor.plan_pct(cache, taps)
+    assert not moving["checkpoints"]
+    assert len(moving["via"]) == 1
+    assert abs(moving["waypoints"][moving["via"][0]][1]-.017) < .1
 
 
 @native
@@ -327,7 +332,7 @@ def test_one_search_no_route_feedback_and_preserves_waypoint(monkeypatch,tmp_pat
     monkeypatch.setattr(t,"replan",no_feedback)
     taps.insert(1,(1.44,.12,-.50))
     for baseline in (True,False):
-        plan = editor.plan_pct(cache,taps,baseline=baseline)
+        plan = editor.plan_pct(cache,taps,baseline=baseline,stop_targets=[1])
         diag = plan["validation"]["stats"]["flat_search"]
         assert diag["passes"]==1 and diag["status"]==("baseline" if baseline else "static")
         assert diag["grid_xy_m"]>0 and diag["grid_turns"]>=0
@@ -387,3 +392,68 @@ def test_reference_identity_checks_map_envelope_and_exact_xyz():
     cache.desktop.digest = 'a'*64
     cache.envelope = editor.DESKTOP
     assert editor.reference_digest(cache, pts, 'world') != expected
+
+
+@pytest.mark.parametrize("angle,width", [(0, 1.5), (27, 1.8), (81, 2.6), (154, 3.2)])
+def test_centerline_cross_sections_follow_heading(tmp_path, angle, width):
+    xyz, *_ = scene("long", width, 0.)
+    a = np.radians(angle)
+    turn = np.array([[np.cos(a), np.sin(a), 0.], [-np.sin(a), np.cos(a), 0.], [0., 0., 1.]])
+    shift = np.array([-6., 4., 2.])
+    cloud = (xyz @ turn + shift).astype('f')
+    cache = editor.PlanningCache(cloud)
+    planner = pct_global.DesktopPlanner(cache, tmp_path/"unused", "")
+    x = np.linspace(0., 12., 51)
+    path = np.c_[x, x*0.+width/4, x*0.-.5] @ turn + shift
+    for seed in (path, path[::-1]):
+        result = np.array(planner.center(seed, [25], [], editor.execution_route_error))
+        np.testing.assert_array_equal(result[[0,-1]], seed[[0,-1]])
+        np.testing.assert_array_equal(result[:,2], seed[:,2])
+        assert not editor.execution_route_error(cache, result)
+        assert not cache.pct().supported(result)
+        lateral = ((result-shift) @ turn.T)[:,1]
+        assert abs(lateral[25]) < width/6
+        assert np.linalg.norm(result[25]-seed[25]) <= .600001
+        assert np.degrees(pct_global._turns(result).max()) < 3.
+        locked = planner.center(seed, [25], [25], editor.execution_route_error)
+        np.testing.assert_array_equal(locked[25], seed[25])
+
+
+def test_no_invented_wall_and_no_jump_over_gaps(tmp_path):
+    xyz, *_ = scene("long", 2., 0.)
+    x = np.linspace(0., 12., 51)
+    path = np.c_[x, x*0.+.42, x*0.-.50]
+    open_side = xyz[xyz[:,1] < .98]
+    cache = editor.PlanningCache(open_side)
+    planner = pct_global.DesktopPlanner(cache, tmp_path/"unused", "")
+    np.testing.assert_array_equal(planner.center(path, [25], [], editor.execution_route_error), path)
+    # Under the centre of the corridor the floor is absent. An upper
+    # storey with identical XY must never be used to fill the void.
+    hole = (np.abs(xyz[:,0]-6.) < .45) & (np.abs(xyz[:,1]) < .24)
+    cloud = np.vstack((xyz[~hole], xyz+[0., 0., 3.])).astype("f")
+    planner.cache = editor.PlanningCache(cloud)
+    result = np.asarray(planner.center(path, [25], [], editor.execution_route_error))
+    # PCT support is measured at grid centres, up to half a cell
+    # from the continuous path. Check the actual traversed grid row.
+    assert np.rint(result[25, 1]/editor.RES)*editor.RES >= .24
+    assert planner._supported_surface(result, planner.cache.pct().cells[
+        planner.cache.pct()._endpoint(path[0].tolist(), 1), 4]) is not None
+    assert not planner.cache.pct().supported(result)
+    np.testing.assert_array_equal(path[:,2], result[:,2])
+
+
+def test_band_solve_pins_and_uneven_spacing():
+    from tools.pct_preprocess import centerline
+    rng = np.random.default_rng(72)
+    ds = rng.uniform(.10, .72, 31)
+    mass = (np.r_[0., ds]+np.r_[ds, 0.])*.5
+    diag, b, c = centerline._smoothness(ds, mass, np.zeros(len(mass)))
+    diag += mass
+    rhs, v = rng.normal(size=(2, len(mass), 2))
+    pins = np.zeros(len(mass), dtype=bool)
+    pins[[0, 7, 8, 20, -1]] = True
+    expected = v.copy()
+    full = np.diag(diag)+np.diag(b,1)+np.diag(b,-1)+np.diag(c,2)+np.diag(c,-2)
+    expected[~pins] = np.linalg.solve(full[~pins][:,~pins], rhs[~pins]-full[~pins][:,pins]@v[pins])
+    actual = centerline._band_solve(diag, b, c, rhs, pins, v)
+    np.testing.assert_allclose(actual, expected, atol=1e-9)

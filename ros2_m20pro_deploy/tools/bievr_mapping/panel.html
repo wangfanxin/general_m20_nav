@@ -23,9 +23,23 @@ body.recording-view .map-select-wrap { display:none!important }
 #robotWindow button { font:600 13px var(--sans); cursor:pointer; border-radius:8px; padding:8px 12px; border:1px solid #cbd5e1; background:#fff; color:#1e334a }
 #robotWindow button:disabled { opacity:.45; cursor:wait }
 #robotWindow:not([hidden]) { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; background:#10243d }
-#robotWindow header { padding:5px 12px; display:flex; align-items:center; gap:8px; font:600 13px var(--sans); color:white }
+#robotWindow header { padding:7px 12px; display:flex; align-items:center; flex-wrap:wrap;gap:8px; font:600 13px var(--sans); color:white }
 #robotWindow header span { margin-right:auto }
 #robotWindow header button { padding:5px 10px }
+#robotWindow header .switch {display:inline-flex;gap:8px;align-items:center;color:white;background:#203751;border:1px solid #52677c}
+#robotWindow .switch:after{content:"";width:27px;height:16px;border-radius:12px;background:radial-gradient(circle at 8px 8px,white 5px,transparent 6px),#718399}
+#robotWindow .switch[aria-checked=true]:after{background:radial-gradient(circle at 19px 8px,white 5px,transparent 6px),#0bab80}
+#robotWindow header #quitNav{color:#9e2d22;background:#fff1eb;border-color:#e9a99d}
+#navMode{color:#a9ebdc}
+#navNote{padding:6px 12px;background:#fff6df;color:#8a4b12;font:600 13px var(--sans)}
+#navBattery{font:600 12px var(--mono);color:#e5f3ff}
+#navDiag{position:absolute;z-index:4;right:10px;top:110px;width:min(480px,94vw);max-height:calc(100% - 125px);overflow:auto;background:#fff;color:#203751;border:1px solid #d3dfea;border-radius:13px;box-shadow:0 14px 45px #0b243f26;padding:16px;font:13px/1.65 var(--sans)}
+#navDiag h3{font-size:15px;margin:0 0 6px}
+#navDiag .diag-head{display:flex;gap:8px;align-items:center}
+#navDiag .diag-head strong{flex:1}
+#navDiag pre{padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--mono);background:#f2f6f9;border-radius:8px}
+#navDiag #diagLogs{max-height:235px;overflow:auto;color:#def4fc;background:#142e44}
+#navDiag button{padding:4px 8px}
 #robotWindow iframe { width:100%; flex:1; border:0; background:white }
 .map-select-wrap::after { right:42px }
 @media(max-width:1250px){.tb-left .brand-title-wrap{display:none}}
@@ -39,10 +53,22 @@ body.recording-view .map-select-wrap { display:none!important }
 </nav>
 <div id="recTools" hidden><span class="badge" id="network">未连接 GOS</span><button type="button" id="connect" class="primary">连接机器狗</button></div>
 <section id="recView" aria-label="实时录制地图" hidden></section>
-<div id="navNotice" role="status">实机模式会暂停原厂规划并启动定位。点击「开始巡检」后才出发。</div>
+<div id="navNotice" role="status">进入实机先启动定位。用遥控器切到导航模式后，在顶部接管底盘。</div>
 <section id="robotWindow" hidden>
-  <header><span id="navMode"></span><button id="retryNav">重连</button>
-  <button id="backNav">返回桌面 · 任务继续</button><button id="quitNav">结束机载导航</button></header>
+  <header><span id="navMode" role="status">连接定位中</span>
+  <b id="navBattery">电量待确认</b><button id="diagOpen" aria-controls="navDiag" aria-expanded="false">诊断</button>
+  <button id="takeChassis" class="switch" role="switch" aria-checked="false" disabled title="接管时暂停原厂规划，交还时取消巡检并继续定位">接管底盘</button>
+  <button id="factoryPlanner" class="switch" role="switch" aria-checked="false" disabled title="恢复原厂规划前交还底盘，保持 SLAM 定位">原厂规划</button>
+  <button id="retryNav">重连</button>
+  <button id="backNav" title="机载定位和任务继续运行">返回桌面</button><button id="quitNav">停止全部并恢复原厂</button></header>
+  <div id="navNote" role="status" hidden></div>
+  <aside id="navDiag" hidden>
+    <div class="diag-head"><strong>机载诊断</strong><button id="diagRefresh">刷新</button><button id="diagClose">收起</button></div>
+    <h3>底盘状态</h3><pre id="diagChassis">等待底盘反馈</pre>
+    <button id="restartLoc" disabled>单独重启定位</button> <small id="restartHint">请交还底盘并停稳</small>
+    <h3>机载进程</h3><small>100% 表示占满一个逻辑核</small><pre id="diagCpu"></pre>
+    <h3>最近日志</h3><pre id="diagLogs"></pre>
+  </aside>
   <iframe title="机载地图规划与执行" referrerpolicy="no-referrer"></iframe>
 </section>
 <script>
@@ -58,6 +84,125 @@ body.recording-view .map-select-wrap { display:none!important }
   const robot=byId('robotWindow'), frame=robot.querySelector('iframe');
   const notice=byId('navNotice');
   let draft=null, editorOrigin='';
+  let tele=null, factory=null, lastSeen=0, ownerPoll=0, querying=false, handoff=false;
+  const chassis=byId('takeChassis'), nos=byId('factoryPlanner'), note=byId('navNote');
+  const diag=byId('navDiag'), restart=byId('restartLoc');
+  function positionDiag(){
+    if(diag.hidden)return;
+    const top=frame.offsetTop+64; // Keep the editor's emergency controls visible.
+    diag.style.top=top+'px';
+    diag.style.maxHeight='calc(100% - '+(top+10)+'px)';
+  }
+  new ResizeObserver(positionDiag).observe(frame);
+  const noteText=msg=>{note.textContent=msg;note.hidden=!msg;positionDiag();};
+  const updateText=(id,s)=>{const el=byId(id);if(el.textContent!==s)el.textContent=s;};
+  function showChassis(fresh,managed){
+    const [l,r]=fresh&&tele.battery||[];
+    const pct=v=>Number.isFinite(v)?v+'%':'—';
+    updateText('navBattery','左 '+pct(l)+'　右 '+pct(r));
+    if(diag.hidden)return;
+    restart.disabled=!!(handoff||pending||!managed||tele.claimed||!tele.stationary);
+    updateText('restartHint',handoff?'正在操作，请稍候':restart.disabled?'先交还底盘并停稳':'保留当前地图和选点');
+    if(!fresh||!tele.fresh)return updateText('diagChassis','等待最新底盘反馈');
+    const v=tele.velocity||[],num=n=>Number.isFinite(n)?n.toFixed(3):'—';
+    updateText('diagChassis',[
+      '运动状态 '+(tele.motion??'—')+'　步态 '+(tele.gait||'—'),
+      '高度反馈 '+num(tele.height)+' m　急停 '+(tele.stop?'已触发':'未触发'),
+      '前进 '+num(v[0])+' m/s　横移 '+num(v[1])+' m/s',
+      '转向 '+num(v[2])+' rad/s'
+    ].join('\n'));
+  }
+  async function refreshDiag(){
+    if(!tele?.id||diag.hidden)return;
+    const id=tele.id;
+    byId('diagRefresh').disabled=true;
+    updateText('diagCpu','采样中…');updateText('diagLogs','读取中…');
+    try{
+      const res=await fetch('/api/record/nav-diagnostics',{method:'POST',
+        headers:{'Content-Type':'application/json','X-M20-Recorder':'1'},
+        body:JSON.stringify({chassis_id:id,remember:true})});
+      const data=await res.json();
+      if(tele?.id!==id||diag.hidden)return;
+      if(!data.ok)throw Error(data.error||'请重连');
+      updateText('diagCpu',['  PID     CPU    进程',...data.processes.map(p=>
+        String(p.pid).padStart(5)+'  '+(p.cpu==null?'—':p.cpu+'%').padStart(7)+'   '+p.name)].join('\n'));
+      updateText('diagLogs',Object.entries(data.logs).map(([name,lines])=>name+'\n'+lines.join('\n')).join('\n\n')||'暂无日志');
+      byId('diagLogs').scrollTop=byId('diagLogs').scrollHeight;
+    }catch(e){updateText('diagCpu',e.message);updateText('diagLogs','未取得日志');}
+    finally{byId('diagRefresh').disabled=false;}
+  }
+  function toggleDiag(open){
+    diag.hidden=!open;byId('diagOpen').setAttribute('aria-expanded',String(open));
+    if(open){positionDiag();renderOwner();refreshDiag();}
+  }
+  byId('diagOpen').onclick=()=>toggleDiag(diag.hidden);
+  byId('diagClose').onclick=()=>toggleDiag(false);
+  byId('diagRefresh').onclick=refreshDiag;
+  restart.onclick=()=>switchOwner('nav-relocalize');
+  function renderOwner(){
+    if(robot.hidden)return;
+    const fresh=tele?.alive && performance.now()-lastSeen<3300;
+    const managed=fresh && tele.id && !tele.dryrun;
+    showChassis(fresh,managed);
+    byId('diagOpen').disabled=!managed;
+    const mode=tele?.usage===1?'遥控器 · 导航':tele?.usage===0?'遥控器 · 常规':tele?.usage===2?'遥控器 · 辅助避障':'遥控模式待确认';
+    byId('navMode').textContent=!fresh?'等待机载反馈':('SLAM '+(tele.located?'已定位':'待定位')+'　·　'+mode+
+        (managed?'':'　·　旧会话，结束并重新进入后启用开关'));
+    chassis.disabled=nos.disabled=!!(pending || handoff || !managed);
+    chassis.setAttribute('aria-checked',String(!!(fresh && tele.claimed)));
+    nos.setAttribute('aria-checked',String(!!(fresh && factory===true)));
+    nos.textContent=!fresh?'原厂状态未知':factory===null?'恢复原厂规划': '原厂规划';
+    byId('quitNav').disabled=pending||handoff;
+    byId('backNav').disabled=byId('retryNav').disabled=pending||handoff;
+  }
+  async function switchOwner(action){
+    if(!tele?.id || pending || handoff || robot.hidden)return;
+    const poll=action==='nav-owner',id=tele.id;
+    if(poll){
+      if(querying)return;
+      querying=true;
+      ownerPoll=Date.now();
+    }else{
+      handoff=true;
+      noteText({'nav-relocalize':'正在重启 BIEVR 定位…','nav-claim':'正在核对遥控器模式并暂停原厂规划…','nav-release':'正在交还底盘…',
+                'nav-factory':'正在交还底盘并恢复原厂规划…','nav-pause':'正在暂停原厂规划…'}[action]);
+      renderOwner();
+    }
+    try{
+      const res=await fetch('/api/record/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-M20-Recorder':'1'},
+        body:JSON.stringify({chassis_id:id,remember:true})});
+      const data=await res.json();
+      if(!data.ok)throw new Error(data.error||'未确认控制权');
+      if(tele?.id!==id || (poll && handoff))return;
+      if('factory' in data)factory=data.factory;
+      if(!poll){
+        noteText(data.notice);
+        setTimeout(()=>{if(note.textContent===data.notice)noteText('');},3800);
+      }
+    }catch(e){
+      factory=null;
+      if(!poll){noteText(e.message);ownerPoll=0;}
+    }finally{
+      if(poll)querying=false;else handoff=false;
+      renderOwner();
+    }
+  }
+  chassis.onclick=()=>switchOwner(tele.claimed?'nav-release':'nav-claim');
+  nos.onclick=()=>switchOwner(factory===true?'nav-pause':'nav-factory');
+  window.addEventListener('message',ev=>{
+    if(ev.origin!==editorOrigin || ev.source!==frame.contentWindow || ev.data?.type!=='m20-cruise-ready')return;
+    const fields=speedFields();
+    if(fields.every(f=>f.validity.valid))
+      ev.source.postMessage({type:'m20-cruise',speeds:currentSpeeds()},editorOrigin);
+  });
+  window.addEventListener('message',ev=>{
+    if(ev.origin!==editorOrigin || ev.source!==frame.contentWindow || ev.data?.type!=='m20-telemetry')return;
+    if(tele?.id!==ev.data.id){factory=null;ownerPoll=0;}
+    tele=ev.data;lastSeen=performance.now();
+    renderOwner();
+    if(tele.alive && Date.now()-ownerPoll>30000)switchOwner('nav-owner');
+  });
+  setInterval(renderOwner,1000);
   window.addEventListener('message',ev=>{
     if(!draft || ev.origin!==editorOrigin || ev.source!==frame.contentWindow ||
        ev.data?.type!=='m20-reference-ready' || ev.data?.id!==draft.reference_id) return;
@@ -67,8 +212,11 @@ body.recording-view .map-select-wrap { display:none!important }
   enter.parentElement.after(notice);
   enter.onclick=()=>navigation('nav-enter');
   function closeRobot() {
+    toggleDiag(false);
     robot.hidden=true;
     frame.src='about:blank';
+    tele=factory=null;
+    noteText('');
     draft=null;
     editorOrigin='';
   }
@@ -88,18 +236,18 @@ body.recording-view .map-select-wrap { display:none!important }
     try {
       let next=null;
       if(start && !state.routeDirty && !state.pickPending && state.validation?.passed && state.waypoints.length>=2) {
-        const waypoints=state.waypoints.map(p=>p.slice()),map_id=state.mapId;
+        const waypoints=state.waypoints.map(p=>p.slice()),map_id=state.mapId,marks=itinerary();
         notice.textContent='正在复核桌面原路线…';
-        const result=await apiPost('/api/validate_route',{waypoints,desktop_reference:true});
+        const result=await apiPost('/api/validate_route',{waypoints,...marks,desktop_reference:true});
         if(!result.ok || !result.validation?.passed || !result.reference_id || state.mapId!==map_id)
           throw new Error(result.error||result.validation?.errors?.join(' / ')||'桌面路线未通过复核。');
-        next={waypoints,map_id,reference_id:result.reference_id};
+        next={waypoints,map_id,...marks,reference_id:result.reference_id};
         notice.textContent='已核对 '+waypoints.length+' 个航点，正在连接机载端…';
       }
       const resp=await fetch('/api/record/'+action,{method:'POST',
         headers:{'Content-Type':'application/json','X-M20-Recorder':'1'},
         body:JSON.stringify({map_id:next?.map_id||state.mapId,remember:true,remember_nos:true,
-          confirm_idle:action==='nav-stop'})});
+          confirm_idle:action==='nav-stop',chassis_id:tele?.id})});
       const data=await resp.json();
       if(!data.ok) throw new Error(data.error||'未确认机载状态。');
       if(action==='nav-stop') {
@@ -107,7 +255,9 @@ body.recording-view .map-select-wrap { display:none!important }
         notice.textContent=data.notice;
         return;
       }
-      byId('navMode').textContent=(data.dryrun?'机载空跑 · 不驱动底盘':'实机接管 · 断网后可能继续执行')+' · '+data.map;
+      tele=factory=null;
+      noteText('');
+      byId('navMode').textContent='等待机载反馈';
       draft=next;
       editorOrigin=new URL(data.url).origin;
       frame.src=data.url+(draft?'#reference='+draft.reference_id:'');
@@ -115,10 +265,11 @@ body.recording-view .map-select-wrap { display:none!important }
     } catch(e) {
       const msg=e.message;
       if(robot.hidden) notice.textContent=msg;
-      else byId('navMode').textContent=msg;
+      else noteText(msg);
     } finally {
       pending=false;
       controls.forEach(el=>el.disabled=false);
+      renderOwner();
     }
   }
   byId('retryNav').onclick=()=>navigation('nav-join');

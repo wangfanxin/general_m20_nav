@@ -232,6 +232,23 @@ private:
     Eigen::Vector3d pos_des = traj_[0].evaluateDeBoorT(t_eval);
     const Eigen::Vector2d pre_pos_error(pos_des.x() - odom_pos_.x(), pos_des.y() - odom_pos_.y());
 
+    // Dead-zone lifting on the M20 can push a braking robot beyond its
+    // endpoint before the spline clock expires. Stop within the existing
+    // XY tolerance on a zero-exit flat segment. Only the FSM may report
+    // arrival, after checking route progress, height and measured rest.
+    const bool flat_stop = m20_tracking_ && !on_grade_ &&
+        traj_[1].evaluateDeBoorT(traj_duration_).head<2>().norm() < .06;
+    const double to_stop = flat_stop
+        ? (traj_[0].evaluateDeBoorT(traj_duration_) - odom_pos_).head<2>().norm() : 0.;
+    if (flat_stop && traj_duration_ - exec_time_ < .8 && to_stop < finish_dist_)
+    {
+      receive_traj_ = false;
+      publishExecutionFrozen(false);
+      publishStop();
+      last_update_time_ = current_time;
+      return;
+    }
+
     // 轨迹已执行完毕：到位停稳、已越过终点或超时后彻底释放旧轨迹，防止回头 180° 追旧终点
     if (exec_time_ >= traj_duration_)
     {
@@ -261,7 +278,12 @@ private:
                             + std::cos(desired_yaw) * pre_pos_error.y();
         const Eigen::Vector3d tangent = traj_[1].evaluateDeBoorT(t_eval);
         const double slope = on_grade_ ? tangent.z() / std::max(0.08, tangent.head<2>().norm()) : 0.;
-        const double recovery = cross_track_recovery_ + std::clamp((slope - 0.10) / 0.25, 0., 1.);
+        // A fixed recovery distance can exceed the remaining braking path.
+        // Converge while still rolling, before the lateral and yaw deadbands
+        // leave a residual error that requires a turn in place at the goal.
+        const double recovery = flat_stop
+            ? std::min(cross_track_recovery_, std::max(.35, .55*to_stop))
+            : cross_track_recovery_ + std::clamp((slope - 0.10) / 0.25, 0., 1.);
         desired_yaw += std::clamp(std::atan2(cross, recovery), -max_cross_track_yaw_, max_cross_track_yaw_);
       }
       if (traj_duration_ - t_eval < 0.25 && pre_pos_error.norm() > finish_dist_)

@@ -8,7 +8,7 @@
  *   1. 山猫 M20 Pro 出厂默认 send_separately=false 时，/LIDAR/POINTS (10 Hz) 已由原厂
  *      rsdriver 在驱动层完成前后双 96 线雷达拼接并变换至 base_link 坐标系，仅 header 的
  *      frame_id 仍写为 lidar_link。
- *   2. 本节点**严格不做任何 TF 查询或坐标变换**，直接将输入点视为 base_link 坐标：
+ *   2. BIEVR 模式按逐点时间同步并校正两颗雷达的残余倾角，无需 TF 查询：
  *      - 过滤非有限点 (NaN/Inf) 与超出 [min_range, max_range] 的点；
  *      - 剔除 M20 机身/轮腿自遮挡包围盒内的点（定义在 base_link，默认不误裁台阶立面）；
  *      - 原样拷贝保留每个点的完整二进制记录（point_step 字节），100% 无损保留
@@ -18,6 +18,7 @@
  *        直接使用，避免为 lidar_link 伪造 TF。
  */
 
+#include "m20_scan_windows.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -46,6 +47,13 @@ public:
     input_qos_best_effort_ = declare_parameter<bool>("input_qos_best_effort", true);
     output_qos_reliable_ = declare_parameter<bool>("output_qos_reliable", true);
     restamp_to_now_ = declare_parameter<bool>("restamp_to_now", false);
+
+    sync_heads_ = declare_parameter<bool>("sync_dual_heads", false);
+    if (sync_heads_) {
+      if (restamp_to_now_) throw std::invalid_argument("M20 sync requires acquisition timestamps");
+      windows_.configure(declare_parameter<double>("lidar_to_imu_ms", 0.),
+                         declare_parameter<std::vector<double>>("head_tilt_deg", {0.,0.,0.,0.}));
+    }
 
     min_range_ = declare_parameter<double>("min_range", 0.22);
     max_range_ = declare_parameter<double>("max_range", 30.0);
@@ -78,7 +86,7 @@ public:
     rclcpp::QoS sub_qos = input_qos_best_effort_
                               ? rclcpp::SensorDataQoS()
                               : rclcpp::QoS(static_cast<std::size_t>(pub_queue_depth_)).reliable();
-    sub_qos.keep_last(1);
+    sub_qos.keep_last(sync_heads_ ? 4 : 1);
     sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         input_topic_, sub_qos,
         std::bind(&BaseLinkCloudFilterNode::cloudCallback, this, std::placeholders::_1));
@@ -170,6 +178,36 @@ private:
       return;
     }
 
+    if (!sync_heads_) {
+      filter(msg, msg->data, msg->header.stamp);
+      return;
+    }
+    using Field = sensor_msgs::msg::PointField;
+    auto field = [&](const char* name, unsigned offset, unsigned type) {
+      const auto* f=findField(*msg,name);
+      return f && f->offset==offset && f->datatype==type && f->count==1;
+    };
+    if (msg->is_bigendian || msg->point_step!=M20ScanWindows::step ||
+        msg->data.size()!=std::size_t(msg->width)*msg->height*M20ScanWindows::step ||
+        !field("x",0,Field::FLOAT32) || !field("y",4,Field::FLOAT32) ||
+        !field("z",8,Field::FLOAT32) || !field("intensity",12,Field::FLOAT32) ||
+        !field("ring",16,Field::UINT16) || !field("timestamp",18,Field::FLOAT64)) {
+      windows_.reset();
+      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid M20 XYZIRT scan layout");
+      return;
+    }
+    if (!windows_.push(msg->data.data(), msg->data.size(), now().nanoseconds(),
+                       [&](const M20ScanWindows::Window& w) {
+                         filter(msg, w.bytes, rclcpp::Time(w.last));
+                       })) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                           "Dropped incomplete or invalid M20 dual-head scan");
+    }
+  }
+
+  void filter(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& msg,
+              const std::vector<std::uint8_t>& bytes, const builtin_interfaces::msg::Time& stamp)
+  {
     const auto *fx = findField(*msg, "x");
     const auto *fy = findField(*msg, "y");
     const auto *fz = findField(*msg, "z");
@@ -183,8 +221,8 @@ private:
 
     const std::size_t declared_pts =
         static_cast<std::size_t>(msg->width) * static_cast<std::size_t>(msg->height);
-    const std::size_t safe_pts = msg->data.size() / msg->point_step;
-    const std::size_t total_pts = std::min(declared_pts, safe_pts);
+    const std::size_t safe_pts = bytes.size() / msg->point_step;
+    const std::size_t total_pts = sync_heads_ ? safe_pts : std::min(declared_pts, safe_pts);
 
     const double min_r2 = min_range_ * min_range_;
     const double max_r2 = max_range_ * max_range_;
@@ -213,7 +251,7 @@ private:
     }
     else
     {
-      out.header.stamp = msg->header.stamp;
+      out.header.stamp = stamp;
     }
     out.height = 1;
     out.fields = msg->fields;
@@ -228,7 +266,7 @@ private:
 
     for (std::size_t i = 0; i < total_pts; ++i)
     {
-      const std::uint8_t *src = msg->data.data() + i * msg->point_step;
+      const std::uint8_t *src = bytes.data() + i * msg->point_step;
       const double x = readFloatField(src, *fx, msg->point_step);
       const double y = readFloatField(src, *fy, msg->point_step);
       const double z = readFloatField(src, *fz, msg->point_step);
@@ -322,6 +360,8 @@ private:
   bool input_qos_best_effort_{true};
   bool output_qos_reliable_{true};
   bool restamp_to_now_{false};
+  bool sync_heads_{false};
+  M20ScanWindows windows_;
   double min_range_{0.22};
   double max_range_{30.0};
   double z_min_{-1.6};

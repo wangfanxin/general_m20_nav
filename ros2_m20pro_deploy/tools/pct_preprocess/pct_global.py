@@ -14,7 +14,7 @@ import threading
 
 import numpy as np
 
-from . import archive
+from . import archive, centerline
 from m20_pct import GUARD_HALF_WIDTH, RES, gait_zones
 
 
@@ -244,7 +244,7 @@ class DesktopPlanner:
         result[[0,-1]]=p[[0,-1]]
         return result
 
-    def _supported_surface(self, q, component):
+    def _supported_surface(self, q, component, gaps=None):
         """Test the actual traversed cells, including samples between waypoints."""
         t = self.cache.pct()
         a = _stations(q, RES/3)
@@ -263,7 +263,27 @@ class DesktopPlanner:
             v = lo[i]+l
             ok = (t.cells[v,4]==component)&(np.abs(t.xyz[v,2]-z[i])<=.16)
             raw[i[ok]] = t.xyz[v[ok],2]
-        if not np.isfinite(raw).all():
+        blocked = ~np.isfinite(raw)
+        if gaps is not None:
+            # A sharp measured rise can invalidate a flat shortcut even
+            # in a supported column. Steer round the outlier and retest
+            # the original (unsmoothed) elevations before accepting.
+            jump = np.flatnonzero(np.abs(np.diff(raw[:len(k)])) > .12)
+            if len(jump):
+                around = np.clip(jump[:, None]+np.arange(-9, 11), 0, len(k)-1)
+                level = np.nanmedian(raw[around], axis=1)
+                bad = jump + (np.abs(raw[jump]-level) < np.abs(raw[jump+1]-level))
+                blocked[bad] = True
+        if blocked.any():
+            if gaps is not None:
+                # Recover the segment and cell of each distinct missed
+                # crossing, including both neighbours of a diagonal step.
+                stations = np.r_[np.arange(len(a)), diag, diag]
+                ix = np.flatnonzero(blocked)
+                s = np.r_[0., np.linalg.norm(np.diff(q[:, :2], axis=0), axis=1).cumsum()]
+                u = stations[ix]*s[-1]/(len(a)-1)
+                segment = np.clip(np.searchsorted(s, u)-1, 0, len(q)-2)
+                gaps.append(np.unique(segment))
             return None
         sides = raw[len(k):].reshape(2,-1)
         raw = raw[:len(k)]
@@ -275,6 +295,68 @@ class DesktopPlanner:
         keep = change | np.r_[change[1:],True]
         a[:,2] = raw
         return a[keep]
+
+    def center(self, route, via, stops, check):
+        """Move ordinary visits in the original order on verified flat spans."""
+        p = np.asarray(route, dtype=float)
+        t = self.cache.pct()
+        frozen = np.zeros(len(p)-1, dtype=bool)
+        near = []
+        check(self.cache, p, guard_segments=near)
+        frozen[near] = True
+        s = np.r_[0., np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1).cumsum()]
+        for zone in gait_zones(p, self.cache.height, t):
+            frozen |= (s[:-1] < zone["end_m"]+.45) & (s[1:] > zone["start_m"]-.45)
+        component = t.cells[t._endpoint(p[0].tolist(), 1), 4]
+
+        def surface(part, gaps=None):
+            return self._supported_surface(part, component, gaps)
+
+        result = p.copy()
+        # Fixed stops also separate the two patrol legs. Footprint checks
+        # at either side of the stop are still performed independently.
+        cuts = np.unique(np.r_[0, np.flatnonzero(frozen[:-1] != frozen[1:])+1,
+                               np.asarray(stops, dtype=int), len(p)-1])
+        for a, b in zip(cuts, cuts[1:]):
+            if frozen[a] or b-a < 2 or s[b]-s[a] < 1.:
+                continue
+            seed = p[a:b+1]
+            movable = [i-a for i in via if a < i < b]
+            best = math.inf
+            for q, measured, error in centerline.candidates(self.cache, seed, movable, component, surface):
+                delta = np.diff(q[:, :2], axis=0)
+                # Even a straight seed may need a gentle approach and exit
+                # to move away from the wall. Bound the extra heading change
+                # as well as the peak turn and length of the new path.
+                transition = 2*math.atan2(2*centerline.VIA_RADIUS, centerline.HORIZON)
+                if (np.min(np.linalg.norm(delta, axis=1)) < .05 or
+                        np.any((delta*np.diff(seed[:, :2], axis=0)).sum(1) <= 0) or
+                        _length(q) > _length(seed)*1.03 or
+                        _turns(q).max() > max(_turns(seed).max(), math.radians(10)) or
+                        _variation(q) > _variation(seed)+transition):
+                    continue
+                # Do not let a nearby parallel lane substitute for a tap
+                # across a divider. Check the connection as well as the path.
+                if any(surface(np.vstack((seed[i], q[i]))) is None
+                       or check(self.cache, [seed[i], q[i]]) for i in movable
+                       if np.linalg.norm(seed[i, :2]-q[i, :2]) > .01):
+                    continue
+                stats, old = {}, {}
+                if check(self.cache, q, stats) or stats["near_guard"]:
+                    continue
+                if stats["corridor_m"] < GUARD_HALF_WIDTH+RES and (
+                        check(self.cache, seed, old) or stats["corridor_m"] < old["corridor_m"]):
+                    continue
+                if check(self.cache, measured, stats) or stats["near_guard"]:
+                    continue
+                # Integrate squared lateral error and squared heading
+                # changes at equal arc intervals, plus excess path length.
+                turns = _turns(_stations(q, .32))
+                score = error + np.sum(turns**2) + max(0., _length(q)-_length(seed))
+                if score < best:
+                    best = score
+                    result[a:b+1] = q
+        return result.tolist()
 
     def _acceptable(self, q, p, check, *, seed=False):
         if q is None or len(q)>4096 or (not seed and _variation(q)>_variation(p)+.025):

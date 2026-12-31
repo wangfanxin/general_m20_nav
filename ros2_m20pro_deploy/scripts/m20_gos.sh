@@ -23,7 +23,7 @@
 #   ./scripts/m20_gos.sh route-record <你的路线名> <你的地图.pcd> # 前台示教录 Mode 3 路线 + 自动反向校验
 #   ./scripts/m20_gos.sh editor <你的地图.pcd> 8088             # 后台启动独立 Web 控制台
 #   ./scripts/m20_gos.sh nav-dryrun --pcd <你的地图.pcd> ...    # S1b 空跑 (仅发 /cmd_vel_dryrun)
-#   ./scripts/m20_gos.sh nav-live   --pcd <你的地图.pcd> ...    # 实车闭环导航 (--gait flat|stair)
+#   ./scripts/m20_gos.sh nav-live   --pcd <你的地图.pcd> ...    # 实车闭环导航 (--gait basic|flat|stair)
 #   ./scripts/m20_gos.sh stop                                   # 优雅停止所有导航/建图/重定位节点
 #   ./scripts/m20_gos.sh status                                 # 查看容器、进程、地图、路线与日志
 #   ./scripts/m20_gos.sh logs [step0|step1|reloc|editor|imu|bag] [-f]
@@ -111,10 +111,11 @@ print_help() {
   editor [<你的地图.pcd>|--pcd <你的地图.pcd>] [port|--port N]
                                       后台启动独立 Web 控制台 (默认 http://10.21.31.104:8088)
 
-  nav-dryrun --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
+  nav-standby --pcd <你的地图.pcd>     启动定位和规划，等待桌面顶部接管，不改变原厂服务
+  nav-dryrun --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait basic|stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
                                       S1b 空跑预演 (仅发 /cmd_vel_dryrun；不传 --route 时由网页交互选点发车)
-  nav-live   --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
-                                      实车闭环导航 (默认 flat，路线自动识别梯段切 stair，--gait stair 设置全程楼梯)
+  nav-live   --pcd <你的地图.pcd> [--route <你的路线.yaml>] [--gait basic|stair|flat] [--init-pose x,y,z,r,p,yaw] [--port 8088]
+                                      实车闭环导航 (默认 basic，路线自动识别梯段切 stair，--gait stair 设置全程楼梯)
   --stair-up-vx 0.40                  踏步确认后的直线上行目标，默认 0.40，设为 0 关闭提速
 
 运维与观测命令:
@@ -754,7 +755,7 @@ cmd_nav() {
   shift
   local pcd=""
   local route=""
-  local gait="flat"
+  local gait="basic"
   local body_height="${DEFAULT_BODY_HEIGHT}"
   local editor_port="8088"
   local no_editor=false
@@ -791,7 +792,7 @@ cmd_nav() {
   [[ -z "${pcd}" && ${#positional[@]} -ge 1 ]] && pcd="${positional[0]}"
   [[ -z "${route}" && ${#positional[@]} -ge 2 ]] && route="${positional[1]}"
 
-  if [[ "${mode_kind}" == "live" && -z "${pcd}" ]]; then
+  if [[ "${mode_kind}" != "dryrun" && -z "${pcd}" ]]; then
     echo "[ERROR] nav-live requires an explicit field map (--pcd). No example map will be selected." >&2
     exit 2
   fi
@@ -799,6 +800,12 @@ cmd_nav() {
   route="$(resolve_gos_route "${route}")"
 
   local bridge_flag="--dryrun"
+  local standby=0
+  if [[ "${mode_kind}" == "standby" ]]; then
+    [[ -z "${route}" ]] || { echo "Standby cannot preload routes" >&2; exit 2; }
+    standby=1
+    bridge_flag="--live-chassis"
+  fi
   if [[ "${mode_kind}" == "live" ]]; then
     check_navigation_mode
     bridge_flag="--live-chassis"
@@ -867,6 +874,7 @@ else
 fi
 
 echo \"[GOS] Launching Step 1 Mode 3 navigation (${mode_kind}, gait=${gait}, auto_gait=${auto_gait}) in background...\"
+export M20_CHASSIS_STANDBY=$standby
 nohup ./deploy.sh --mode real --step step1 --skip-build --no-rviz --no-imu-relay \
   --pcd \"${pcd}\" --body-height \"${body_height}\" \
   --gait \"${gait}\" ${bridge_flag}${extra_flags_escaped} --real-confirm \
@@ -1034,6 +1042,14 @@ case "${SUBCMD}" in
   route-record) cmd_route_record "$@" ;;
   editor)       cmd_editor "$@" ;;
   nav-dryrun)   cmd_nav "dryrun" "$@" ;;
+  nav-standby)  cmd_nav "standby" "$@" ;;
+  nav-diagnostics) run_in_container "python3 scripts/m20_cpu.py --diagnostics" ;;
+  nav-relocalize)
+    [[ $# == 1 && "$1" =~ ^[a-f0-9]{24}$ ]] || exit 2
+    run_in_container "python3 /ws/m20-bievr/mapper/start_localizer.py --restart $1" ;;
+  nav-chassis)
+    [[ $# == 2 && "$1" =~ ^[a-f0-9]{24}$ && "$2" =~ ^(claim|release)$ ]] || exit 2
+    run_in_container "python3 src/planner/plan_manage/scripts/m20_basic_client.py --chassis $1 $2" ;;
   nav-check-mode) check_navigation_mode ;;
   nav-live)     cmd_nav "live" "$@" ;;
   stop)         stop_workloads ;;
