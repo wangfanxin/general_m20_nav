@@ -1,0 +1,21 @@
+closed_loop_controller:
+  ros__parameters:
+    # 是否使用仿真时钟 / Use simulated /clock topic
+    use_sim_time: false
+    # 航向前瞻时间(s)，用于沿 B-spline 估计期望朝向 / Lookahead time for desired yaw (s)
+    time_forward: 0.8
+    # 航向角误差阈值(rad)，超过此值时先原地转向并冻结轨迹时间推进 / In-place turn threshold (rad)
+    heading_error_threshold: 0.8
+    # 平面位置比例跟踪增益 / Planar position feedback proportional gain
+    kp_pos: 0.8
+    # 偏航角比例跟踪增益 / Yaw angle feedback proportional gain
+    kp_yaw: 1.5
+    # 输出速度指令限幅: 前后线速度 max_vx (m/s)、横移速度 max_vy (m/s)、偏航角速度 max_vyaw (rad/s)
+    # [真机安全提示] 首次上真机平地/楼梯测试建议在 step1_navigation.yaml 中覆盖为更保守限幅
+    max_vx: 0.75
+    max_vy: 0.35
+    max_vyaw: 1.0
+    # 到达终点容差半径(m)，进入后速度归零 / Goal arrival tolerance radius (m)
+    finish_dist: 0.15
+    # 是否允许双向行驶（目标在车身后方 >110° 时直接后退 vx<0，默认 false 保持原版仿真基线，真机在 step1_navigation.yaml 开启）
+    allow_reverse: false

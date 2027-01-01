@@ -1,0 +1,34 @@
+step1_navigation:
+  real_robot:
+    navi_mode: 3
+    reference_path_file: ''
+    enable_base_link_cloud_filter: true
+    enable_odom_to_tf: true
+    enable_nav_cmd_bridge: true
+    bridge_dryrun: true
+    default_gait: basic
+    auto_set_gait: true
+    enable_map_editor: true
+    editor_port: 8088
+    enable_imu_relay: true
+    bridge_rmw: rmw_fastrtps_cpp
+    localization_backend: bievr
+    body_height: 0.5
+    topics:
+      m20_merged_lidar: /LIDAR/POINTS
+      filtered_lidar: /m20/lidar/points_filtered
+      raw_imu: /IMU
+      imu: /m20/imu
+      body_pose: /lio/odom
+      sensor_pose: /lio/odom
+      cmd_vel: /cmd_vel
+    planner_frame_id: world
+    cloud_is_world: false
+    need_extrinsic: false
+    safety_limits:
+      max_vx: 0.55
+      max_vx_reverse: 0.5
+      max_vy: 0.35
+      max_vyaw: 0.55
+      heading_error_threshold: 0.35
+      allow_reverse: false
